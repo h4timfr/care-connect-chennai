@@ -168,18 +168,16 @@ export function useWithdrawApplication() {
 
 // ---- Platform admin
 
-export function useApplicationsForReview(enabled: boolean) {
+export function useApplicationsForReview(enabled: boolean, showAll = false) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["provider_applications", "all", user?.id],
+    queryKey: ["provider_applications", showAll ? "all" : "submitted", user?.id],
     enabled: enabled && !!user,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("provider_applications")
-        .select(APPLICATION_SELECT)
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const query = supabase.from("provider_applications").select(APPLICATION_SELECT);
+      if (!showAll) query.eq("status", "submitted");
+      const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return data.map(mapApplication);
     },

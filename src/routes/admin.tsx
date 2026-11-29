@@ -520,9 +520,9 @@ function PanelState({
 function ApplicationsPanel({ query }: { query: ReturnType<typeof useApplicationsForReview> }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  if (query.isLoading || query.error)
-    return <PanelState query={query} errorTitle={t("admin.loadError")} />;
-  const all = query.data ?? [];
+  const history = useApplicationsForReview(showAll, true);
+  const selected = showAll ? history : query;
+  const all = selected.data ?? [];
   const list = showAll ? all : all.filter((a) => a.status === "submitted");
   return (
     <section aria-label={t("admin.tab.applications")} className="space-y-4">
@@ -531,7 +531,9 @@ function ApplicationsPanel({ query }: { query: ReturnType<typeof useApplications
           {showAll ? t("admin.showOpen") : t("admin.showAll")}
         </Button>
       </div>
-      {list.length === 0 ? (
+      {selected.isLoading || selected.error ? (
+        <PanelState query={selected} errorTitle={t("admin.loadError")} />
+      ) : list.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={t("admin.noApplications")} />
       ) : (
         <ul className="space-y-4">
@@ -666,9 +668,9 @@ function DoctorApplicationsPanel({
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  if (query.isLoading || query.error)
-    return <PanelState query={query} errorTitle={t("admin.loadError")} />;
-  const all = query.data ?? [];
+  const history = useDoctorApplicationsForReview(showAll, true);
+  const selected = showAll ? history : query;
+  const all = selected.data ?? [];
   const open = all.filter((a) => a.status === "submitted");
   const list = showAll ? all : open;
   return (
@@ -679,7 +681,9 @@ function DoctorApplicationsPanel({
         </Button>
       </div>
       <InfoNotice className="text-sm">{t("admin.doctorApplicationsHelp")}</InfoNotice>
-      {list.length === 0 ? (
+      {selected.isLoading || selected.error ? (
+        <PanelState query={selected} errorTitle={t("admin.loadError")} />
+      ) : list.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={t("admin.noApplications")} />
       ) : (
         <ul className="space-y-4">

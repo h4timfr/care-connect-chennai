@@ -362,18 +362,16 @@ export function useSubmitDoctorApplication() {
   });
 }
 
-export function useDoctorApplicationsForReview(enabled: boolean) {
+export function useDoctorApplicationsForReview(enabled: boolean, showAll = false) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["doctor_applications", "all", user?.id],
+    queryKey: ["doctor_applications", showAll ? "all" : "submitted", user?.id],
     enabled: enabled && !!user,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("doctor_applications")
-        .select(DOCTOR_APPLICATION_SELECT)
-        .order("created_at", { ascending: false })
-        .limit(200);
+      const query = supabase.from("doctor_applications").select(DOCTOR_APPLICATION_SELECT);
+      if (!showAll) query.eq("status", "submitted");
+      const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return data.map(mapDoctorApplication);
     },
