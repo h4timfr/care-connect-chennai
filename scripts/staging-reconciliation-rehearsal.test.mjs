@@ -123,17 +123,17 @@ test("pinned CLI version accepts the actual update notice observed in successful
   }
 });
 
-test("inventory is exact, with an intentional gap and 45 genuinely pending versions", () => {
-  assert.equal(validateInventory(files).length, 46);
+test("inventory is exact, with an intentional gap and 46 genuinely pending versions", () => {
+  assert.equal(validateInventory(files).length, 47);
   assert.deepEqual(pendingVersions(["00001"]), targetVersions.slice(1));
-  assert.equal(pendingVersions(["00001"]).length, 45);
+  assert.equal(pendingVersions(["00001"]).length, 46);
   assert.deepEqual(pendingVersions(targetVersions), []);
   assert.equal(aliasFile, "20261009041700_00001_initial_schema.sql");
 });
 
-test("pgTAP inventory is exactly numbered 001 through 025", () => {
+test("pgTAP inventory is exactly numbered 001 through 026", () => {
   const testFiles = readdirSync(path.join(root, "supabase/tests"));
-  assert.equal(validateTestInventory(testFiles).length, 25);
+  assert.equal(validateTestInventory(testFiles).length, 26);
   assert.throws(() => validateTestInventory(testFiles.filter((f) => !f.startsWith("024_"))));
   assert.throws(() => validateTestInventory([...testFiles, "025_unreviewed.test.sql"]));
   assert.throws(() => validateTestInventory(testFiles.map((f) => f.replace(/^024_/, "025_"))));
@@ -244,6 +244,7 @@ test("publication safety preserves the branch freeze and requires the Vercel bui
       deploymentEnabled: {
         "claude/careconnect-frontend-repair": false,
         "codex/doctor-portal-targeted-fixes": false,
+        "codex/private-prelaunch-e2e": false,
       },
     },
   });
