@@ -261,17 +261,23 @@ function Discover() {
 
   const doctors = doctorResults.data;
   const clinics = clinicResults.data;
+  const activeResults = tab === "doctors" ? doctorResults : clinicResults;
+  const resultsReady = Boolean(activeResults.data || activeResults.error);
+  const [hasShownInitialResults, setHasShownInitialResults] = useState(false);
   useEffect(() => {
     if (doctors) shownDoctors.current = doctors;
     if (clinics) shownClinics.current = clinics;
   }, [doctors, clinics]);
+  useEffect(() => {
+    if (resultsReady) setHasShownInitialResults(true);
+  }, [resultsReady]);
   const updating =
     (doctorsQuery.isFetching && doctorsQuery.isPlaceholderData) ||
     (clinicsQuery.isFetching && clinicsQuery.isPlaceholderData) ||
     text.trim() !== debouncedText;
 
   return (
-    <PatientShell compact>
+    <PatientShell compact welcomeReady={resultsReady || hasShownInitialResults}>
       <div className="space-y-4">
         <PatientPageHeading title={t("discover.title")} description={t("discover.subtitle")} />
 
