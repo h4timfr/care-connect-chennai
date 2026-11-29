@@ -166,7 +166,7 @@ function InboxContent({
     await send(
       (body, messageId) =>
         active.privateAppointment
-          ? privateReply.mutateAsync({
+          ? privateReply({
               appointmentId: active.privateAppointment.id,
               body,
               messageId,

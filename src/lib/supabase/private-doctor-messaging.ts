@@ -3,6 +3,7 @@ import type { Message } from "@/lib/types";
 import { useAuth } from "./auth";
 import { supabase } from "./client";
 import { codeOf } from "./errors";
+import { sessionAuthorization } from "./session-authorization";
 
 export const doctorThreadId = (appointmentId: string) => `doctor:${appointmentId}`;
 
@@ -93,25 +94,32 @@ export function usePrivateDoctorInbox(asDoctor: boolean, enabled = true) {
 export function useSendPrivateDoctorMessage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  return useMutation({
+  const { mutateAsync } = useMutation({
     mutationFn: async ({
+      ownerId,
       appointmentId,
       body,
       messageId,
     }: {
+      ownerId: string | undefined;
       appointmentId: string;
       body: string;
       messageId: string;
     }) => {
-      const { error } = await supabase.rpc("send_doctor_message", {
-        p_appointment_id: appointmentId,
-        p_message_id: messageId,
-        p_body: body,
-      });
+      const authorization = await sessionAuthorization(supabase.auth, ownerId);
+      const { error } = await supabase
+        .rpc("send_doctor_message", {
+          p_appointment_id: appointmentId,
+          p_message_id: messageId,
+          p_body: body,
+        })
+        .setHeader("Authorization", authorization);
       if (error) throw error;
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["private-doctor-inbox", user?.id] });
+    onSettled: (_data, _error, { ownerId }) => {
+      void queryClient.invalidateQueries({ queryKey: ["private-doctor-inbox", ownerId] });
     },
   });
+  return (input: { appointmentId: string; body: string; messageId: string }) =>
+    mutateAsync({ ...input, ownerId: user?.id });
 }

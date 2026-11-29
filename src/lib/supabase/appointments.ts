@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "./client";
 import { useAuth } from "./auth";
 import { patientAppointmentsQueryKey } from "./query-keys";
+import { sessionAuthorization } from "./session-authorization";
 import { codeOf, describeDataError, isNetworkError, messageOf } from "./errors";
 import type { Database } from "@/lib/database.types";
 import { isAppointmentInPast } from "@/lib/appointment-time";
@@ -115,27 +116,29 @@ export interface BookingRequest {
 
 export function useBookAppointment() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
     // The RPC derives the patient from auth.uid(), looks up the authoritative fee and validates the
     // slot against the clinic schedule, so only the selection is sent from the browser.
-    mutationFn: async (request: BookingRequest) => {
-      const { data, error } = await supabase.rpc("book_appointment", {
-        p_doctor_id: request.doctorId,
-        p_clinic_id: request.clinicId,
-        p_date: request.date,
-        p_time: request.time,
-        p_reason: request.reason,
-      });
+    mutationFn: async (request: BookingRequest & { ownerId: string }) => {
+      const authorization = await sessionAuthorization(supabase.auth, request.ownerId);
+      const { data, error } = await supabase
+        .rpc("book_appointment", {
+          p_doctor_id: request.doctorId,
+          p_clinic_id: request.clinicId,
+          p_date: request.date,
+          p_time: request.time,
+          p_reason: request.reason,
+        })
+        .setHeader("Authorization", authorization);
       if (error) throw error;
       return mapAppointment(data, "You");
     },
-    onSuccess: (appointment) => {
+    onSuccess: (appointment, request) => {
       // Add the row the RPC returned to a cached list right away, so the appointment page we
       // navigate to doesn't report it missing while the list revalidates.
       queryClient.setQueryData<Appointment[]>(
-        patientAppointmentsQueryKey(user?.id, appointment.patientId),
+        patientAppointmentsQueryKey(request.ownerId, appointment.patientId),
         (previous) =>
           previous ? [appointment, ...previous.filter((a) => a.id !== appointment.id)] : previous,
       );

@@ -827,6 +827,46 @@ test.describe("Booking", () => {
     await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
   });
 
+  test("a delayed booking result does not navigate away after leaving the form", async ({
+    page,
+    backend,
+  }) => {
+    const mock = await backend();
+    enablePatientContact(mock.state, ids.clinicA, true);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/rest/v1/rpc/book_appointment", async (route) => {
+      await pending;
+      await route.fallback();
+    });
+
+    await page.goto(`/doctors/${ids.doctorVerified}`);
+    await page.getByRole("link", { name: "Book appointment" }).click();
+    await page.getByRole("button", { name: "6:30 PM" }).click();
+    await page.getByLabel("Reason for visit (optional)").fill("Synthetic follow-up");
+    const submitted = page.waitForRequest("**/rest/v1/rpc/book_appointment");
+    try {
+      await page.getByRole("button", { name: "Request appointment" }).click();
+      expect((await submitted).postDataJSON()).toMatchObject({ p_reason: "Synthetic follow-up" });
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
+      await expect(page.getByRole("link", { name: "Book appointment" })).toBeVisible();
+
+      const response = page.waitForResponse("**/rest/v1/rpc/book_appointment");
+      release();
+      expect((await response).ok()).toBe(true);
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      );
+      await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+    } finally {
+      release();
+    }
+  });
+
   test("after booking, the new appointment page never flashes 'not found'", async ({
     page,
     backend,

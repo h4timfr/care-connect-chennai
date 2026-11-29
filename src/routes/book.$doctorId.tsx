@@ -155,7 +155,7 @@ function BookAppointment() {
 
         {clinics.length ? (
           <BookingForm
-            key={doctor.id}
+            key={`${user.id}:${doctor.id}`}
             doctorId={doctor.id}
             fee={doctor.consultationFee}
             clinics={clinics}
@@ -219,7 +219,15 @@ function BookingForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
   const timeHeading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const { t, fmt } = useI18n();
   useEffect(() => {
     if (editingSlot) timeHeading.current?.focus();
@@ -266,6 +274,7 @@ function BookingForm({
         time,
         reason: reason.trim(),
       });
+      if (!mounted.current) return;
       toast.success(t("book.requested"));
       // Replace the booking form in history: Back shouldn't return to a form for an
       // appointment that now exists.
@@ -275,6 +284,7 @@ function BookingForm({
         replace: true,
       });
     } catch (err) {
+      if (!mounted.current) return;
       const key = describeBookingError(err);
       setError(t(key));
       if (SLOT_GONE_ERRORS.includes(key)) {
@@ -283,7 +293,7 @@ function BookingForm({
       }
     } finally {
       inFlight.current = false;
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
