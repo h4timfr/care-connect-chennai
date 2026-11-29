@@ -245,6 +245,7 @@ test("publication safety preserves the branch freeze and requires the Vercel bui
         "claude/careconnect-frontend-repair": false,
         "codex/doctor-portal-targeted-fixes": false,
         "codex/private-prelaunch-e2e": false,
+        "codex/product-readiness-audit": false,
       },
     },
   });
