@@ -1,6 +1,15 @@
 import { expect, test } from "./support/fixtures";
 import { appointmentRow, conversationRow, enablePatientContact, ids } from "./support/mock-backend";
 
+test("stored message markup is visible as text only", async ({ page, backend }) => {
+  const body = '<strong data-synthetic-message="markup">Synthetic message</strong>';
+  await backend({ conversations: [conversationRow([{ from: "clinic", body }])] });
+  await page.goto(`/messages?c=${ids.conversation}`);
+
+  await expect(page.getByText(`Clinic: ${body}`, { exact: true })).toBeVisible();
+  await expect(page.locator("[data-synthetic-message]")).toHaveCount(0);
+});
+
 test("an unpublished clinic keeps its real name and historical messages without a composer", async ({
   page,
   backend,
