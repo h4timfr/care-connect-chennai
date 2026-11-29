@@ -62,6 +62,7 @@ DECLARE
     v_doctor_name text;
     v_messages jsonb := '[]'::jsonb;
 BEGIN
+    PERFORM set_config('response.headers', '[{"Cache-Control":"private, no-store"}]', true);
     IF v_uid IS NULL OR coalesce(auth.jwt()->>'is_anonymous', 'false') <> 'false' THEN
         RAISE EXCEPTION 'Prelaunch access unavailable.' USING ERRCODE = '42501';
     END IF;

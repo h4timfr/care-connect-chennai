@@ -70,7 +70,7 @@ async function rpc(index, body = {}, claims) {
     "--max-time",
     "8",
     "--write-out",
-    "\\n%{http_code}",
+    "\\n%{http_code}\\n%header{cache-control}",
     "-H",
     "Content-Type: application/json",
     "--data-binary",
@@ -88,11 +88,13 @@ async function rpc(index, body = {}, claims) {
     });
     child.on("close", (code) => {
       if (code !== 0) return reject(new Error("Local REST request failed: " + code));
-      const split = output.lastIndexOf("\n");
+      const headerStart = output.lastIndexOf("\n");
+      const statusStart = output.lastIndexOf("\n", headerStart - 1);
       try {
         resolve({
-          status: Number(output.slice(split + 1)),
-          value: JSON.parse(output.slice(0, split)),
+          status: Number(output.slice(statusStart + 1, headerStart)),
+          value: JSON.parse(output.slice(0, statusStart)),
+          cacheControl: output.slice(headerStart + 1),
         });
       } catch (error) {
         reject(error);
@@ -143,6 +145,7 @@ try {
   assert.equal((await rpc(4, {}, { is_anonymous: true })).status, 403);
   const activate = await rpc(1, { p_action: "activate" });
   assert.equal(activate.status, 200);
+  assert.equal(activate.cacheControl, "private, no-store");
   const run = activate.value.run_id;
   const date = sql("SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date + 1;");
   const slot = { p_run: run, p_date: date, p_time: "10:00" };
@@ -162,7 +165,9 @@ try {
   assert.equal((await rpc(4, message)).status, 403);
   assert.equal((await rpc(2, { p_run: run, p_action: "consent", p_consent: true })).status, 200);
   assert.equal((await rpc(4, message)).status, 200);
-  assert.equal((await rpc(3)).value.messages[0].body, message.p_body);
+  const doctorInbox = await rpc(3);
+  assert.equal(doctorInbox.value.messages[0].body, message.p_body);
+  assert.equal(doctorInbox.cacheControl, "private, no-store");
   assert.equal((await rpc(5, { p_run: run })).status, 403);
   assert.equal((await rpc(1, { p_run: run, p_action: "disable" })).status, 200);
   assert.equal((await rpc(4, message)).status, 403);

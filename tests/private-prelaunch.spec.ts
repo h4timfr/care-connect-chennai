@@ -9,6 +9,63 @@ const summary = {
   clinic: "Synthetic Demo Clinic",
 };
 const endpoint = "**/rest/v1/rpc/prelaunch_test";
+const privateMessage = {
+  ...summary,
+  role: "doctor",
+  confirmed: true,
+  contact_consent: true,
+  messages: [{ id: 1, sender: "clinic", body: "Synthetic protected note" }],
+};
+
+test("an open tab hides private data when an authorization refresh stalls", async ({
+  page,
+  backend,
+}) => {
+  await backend();
+  let stall = false;
+  await page.route(endpoint, (route) =>
+    stall ? Promise.resolve() : route.fulfill({ json: privateMessage }),
+  );
+  await page.goto("/prelaunch");
+  const note = page.getByText("clinic · Synthetic protected note");
+  await expect(note).toBeVisible();
+  stall = true;
+  await expect(page.getByText("Rechecking access…")).toBeVisible({ timeout: 12_000 });
+  await expect(note).toHaveCount(0);
+});
+
+test("a restored tab revalidates authorization before showing private data", async ({
+  page,
+  backend,
+}) => {
+  await backend();
+  let restored = false;
+  let finishRead = () => {};
+  const allowDenial = new Promise<void>((resolve) => {
+    finishRead = resolve;
+  });
+  await page.route(endpoint, async (route) => {
+    if (!restored) return route.fulfill({ json: privateMessage });
+    await allowDenial;
+    return route.fulfill({ status: 403, json: { code: "42501" } });
+  });
+  await page.goto("/prelaunch");
+  const note = page.getByText("clinic · Synthetic protected note");
+  await expect(note).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })),
+  );
+  await expect(note).toHaveCount(0);
+  restored = true;
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(note).toHaveCount(0);
+  await expect(page.getByText("Checking access…")).toBeVisible();
+  finishRead();
+  await expect(page.getByRole("alert")).toHaveText("Access unavailable.");
+  await expect(note).toHaveCount(0);
+});
 
 test("signed-out visitors cannot load test data", async ({ page, backend }) => {
   await backend({}, { signedIn: false });

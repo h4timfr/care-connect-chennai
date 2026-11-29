@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { z } from "zod";
 import {
   AlertDialog,
@@ -35,6 +36,35 @@ const stateSchema = z.object({
   contact_consent: z.boolean().optional(),
   messages: z.array(z.object({ id: z.number(), sender: z.string(), body: z.string() })).optional(),
 });
+
+const authorizationPollMs = 5_000;
+const authorizationLeaseMs = 7_000;
+
+function useVisibleTestSession() {
+  const [session, setSession] = useState({ visible: false, revision: 0 });
+  useEffect(() => {
+    const canShow = () => document.visibilityState === "visible" && navigator.onLine;
+    const pause = () =>
+      flushSync(() => setSession(({ revision }) => ({ visible: false, revision: revision + 1 })));
+    const resume = () =>
+      setSession(({ revision }) => ({ visible: canShow(), revision: revision + 1 }));
+    const onVisibility = () => (canShow() ? resume() : pause());
+    resume();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", pause);
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("offline", pause);
+    window.addEventListener("online", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", pause);
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("offline", pause);
+      window.removeEventListener("online", resume);
+    };
+  }, []);
+  return session;
+}
 
 type Command = {
   p_action:
@@ -102,26 +132,48 @@ function TestRun({ accountId }: { accountId: string }) {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [draft, setDraft] = useState<{ run: string | null; text: string }>();
+  const session = useVisibleTestSession();
+  const [, setClock] = useState(0);
   const state = useQuery({
-    queryKey: ["private-prelaunch", accountId],
-    queryFn: ({ signal }) => prelaunch(accountId, { p_action: "state" }, signal),
+    queryKey: ["private-prelaunch", accountId, session.revision],
+    queryFn: async ({ signal }) => {
+      const checkedAt = Date.now();
+      const run = await prelaunch(accountId, { p_action: "state" }, signal);
+      return { checkedAt, run };
+    },
+    enabled: session.visible,
+    staleTime: 0,
     retry: false,
-    refetchInterval: 5000,
+    refetchInterval: authorizationPollMs,
     gcTime: 0,
   });
   const action = useMutation({
-    mutationFn: (command: Command) => prelaunch(accountId, command),
+    mutationFn: async (command: Command) => {
+      await prelaunch(accountId, command);
+    },
+    gcTime: 0,
     onSuccess: (_data, command) => {
       if (command.p_action === "message") setDraft(undefined);
     },
     onSettled: () => state.refetch(),
   });
-  if (state.isPending) return <p role="status">Checking access…</p>;
+  const expiresAt = Date.parse(state.data?.run.expires_at ?? "");
+  const leaseEndsAt = (state.data?.checkedAt ?? 0) + authorizationLeaseMs;
+  useEffect(() => {
+    const now = Date.now();
+    const deadlines = [leaseEndsAt, expiresAt];
+    const timers = deadlines
+      .filter((deadline) => deadline > now && deadline - now <= authorizationLeaseMs)
+      .map((deadline) => window.setTimeout(() => setClock(Date.now()), deadline - now));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [leaseEndsAt, expiresAt]);
+  if (!session.visible || state.isPending) return <p role="status">Checking access…</p>;
   if (state.isError) return <p role="alert">{state.error.message}</p>;
+  if (Date.now() >= leaseEndsAt) return <p role="status">Rechecking access…</p>;
 
-  const run = state.data;
+  const run = state.data.run;
   const message = draft?.run === run.run_id ? (draft?.text ?? "") : "";
-  const active = run.active && !!run.expires_at && new Date(run.expires_at).getTime() > Date.now();
+  const active = run.active && expiresAt > Date.now();
   const send = (p_action: Command["p_action"], fields?: Omit<Command, "p_action" | "p_run">) => {
     if (!action.isPending)
       action.mutate({ p_action, ...(run.run_id ? { p_run: run.run_id } : {}), ...fields });
