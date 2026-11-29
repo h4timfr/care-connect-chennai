@@ -14,6 +14,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MessagesRouteImport } from './routes/messages'
+import { Route as PrelaunchRouteImport } from './routes/prelaunch'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
@@ -65,6 +66,11 @@ const LoginRoute = LoginRouteImport.update({
 const MessagesRoute = MessagesRouteImport.update({
   id: '/messages',
   path: '/messages',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrelaunchRoute = PrelaunchRouteImport.update({
+  id: '/prelaunch',
+  path: '/prelaunch',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -210,6 +216,7 @@ export interface FileRoutesByFullPath {
   '/discover': typeof DiscoverRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
+  '/prelaunch': typeof PrelaunchRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByTo {
   '/discover': typeof DiscoverRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
+  '/prelaunch': typeof PrelaunchRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -279,6 +287,7 @@ export interface FileRoutesById {
   '/discover': typeof DiscoverRoute
   '/login': typeof LoginRoute
   '/messages': typeof MessagesRoute
+  '/prelaunch': typeof PrelaunchRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
@@ -315,6 +324,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/login'
     | '/messages'
+    | '/prelaunch'
     | '/profile'
     | '/reset-password'
     | '/signup'
@@ -349,6 +359,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/login'
     | '/messages'
+    | '/prelaunch'
     | '/profile'
     | '/reset-password'
     | '/signup'
@@ -383,6 +394,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/login'
     | '/messages'
+    | '/prelaunch'
     | '/profile'
     | '/reset-password'
     | '/signup'
@@ -418,6 +430,7 @@ export interface RootRouteChildren {
   DiscoverRoute: typeof DiscoverRoute
   LoginRoute: typeof LoginRoute
   MessagesRoute: typeof MessagesRoute
+  PrelaunchRoute: typeof PrelaunchRoute
   ProfileRoute: typeof ProfileRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
@@ -482,6 +495,13 @@ declare module '@tanstack/react-router' {
       path: '/messages'
       fullPath: '/messages'
       preLoaderRoute: typeof MessagesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/prelaunch': {
+      id: '/prelaunch'
+      path: '/prelaunch'
+      fullPath: '/prelaunch'
+      preLoaderRoute: typeof PrelaunchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -682,6 +702,7 @@ const rootRouteChildren: RootRouteChildren = {
   DiscoverRoute: DiscoverRoute,
   LoginRoute: LoginRoute,
   MessagesRoute: MessagesRoute,
+  PrelaunchRoute: PrelaunchRoute,
   ProfileRoute: ProfileRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,

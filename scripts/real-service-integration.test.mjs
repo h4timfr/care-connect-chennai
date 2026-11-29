@@ -533,12 +533,13 @@ test("hosted project variables and linked metadata fail closed without echoing v
 
 test("repository migration and SQL test inventories match the integrity manifest", () => {
   const result = verifyRepositoryIntegrity();
-  assert.equal(result.files.length, 46);
-  assert.deepEqual(result.files.slice(-2), [
+  assert.equal(result.files.length, 47);
+  assert.deepEqual(result.files.slice(-3), [
     "00066_doctor_clinic_visibility.sql",
     "00067_patient_conversation_contact_guard.sql",
+    "00068_private_prelaunch_e2e.sql",
   ]);
-  assert.equal(result.tests.length, 25);
+  assert.equal(result.tests.length, 26);
 });
 
 test("real-service startup accepts only the exact canonical disposable baseline", () => {

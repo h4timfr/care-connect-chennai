@@ -232,6 +232,11 @@
       "version": "00067",
       "file": "00067_patient_conversation_contact_guard.sql",
       "sha256_lf": "c214024b5d75c09421520959b4e6211f878c5b6e8b130db930c48d5305e0a8e2"
+    },
+    {
+      "version": "00068",
+      "file": "00068_private_prelaunch_e2e.sql",
+      "sha256_lf": "77a96f7fd3049627387613cdc90a7c7859537fa2486fe3bd90b9e78fed08110b"
     }
   ]
 }

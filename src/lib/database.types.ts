@@ -948,6 +948,17 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      prelaunch_test: {
+        Args: {
+          p_action?: string;
+          p_run?: string;
+          p_date?: string;
+          p_time?: string;
+          p_consent?: boolean;
+          p_body?: string;
+        };
+        Returns: Json;
+      };
       patient_conversation_clinics: {
         Args: { p_conversation_ids: string[] };
         Returns: { conversation_id: string; clinic_name: string; clinic_state: string }[];
