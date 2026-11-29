@@ -31,6 +31,7 @@ import {
 } from "@/lib/admin-publication";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAdminClinics } from "@/lib/supabase/queries";
+import { APPLICATION_REVIEW_PAGE_SIZE } from "@/lib/supabase/application-review-page";
 import {
   useDoctorApplicationsForReview,
   useReviewDoctorApplication,
@@ -81,19 +82,29 @@ function ReviewWorkspace() {
   const { tab = "applications" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [startTour, setStartTour] = useState(0);
-  const applications = useApplicationsForReview(true);
-  const doctorApplications = useDoctorApplicationsForReview(true);
+  const [applicationPage, setApplicationPage] = useState(0);
+  const [doctorApplicationPage, setDoctorApplicationPage] = useState(0);
+  const applications = useApplicationsForReview(true, applicationPage);
+  const doctorApplications = useDoctorApplicationsForReview(true, doctorApplicationPage);
   const doctorLinks = usePendingDoctorLinks(true);
+  const applicationsExhausted = applications.data?.exhausted;
+  const doctorApplicationsExhausted = doctorApplications.data?.exhausted;
+  useEffect(() => {
+    if (applicationsExhausted) setApplicationPage(0);
+  }, [applicationsExhausted]);
+  useEffect(() => {
+    if (doctorApplicationsExhausted) setDoctorApplicationPage(0);
+  }, [doctorApplicationsExhausted]);
   const queues = [
     {
       id: "applications",
       label: t("admin.tab.applications"),
-      status: queueStatus(applications, (a) => a.status === "submitted", 200),
+      status: applicationQueueStatus(applications),
     },
     {
       id: "doctor-applications",
       label: t("admin.tab.doctorApplications"),
-      status: queueStatus(doctorApplications, (a) => a.status === "submitted", 200),
+      status: applicationQueueStatus(doctorApplications),
     },
     {
       id: "doctors",
@@ -101,6 +112,17 @@ function ReviewWorkspace() {
       status: queueStatus(doctorLinks, (l) => !l.isSample, 500),
     },
   ];
+
+  function applicationQueueStatus(query: {
+    data: { rows: unknown[]; count: number | null; exhausted: boolean } | undefined;
+    error: unknown;
+  }) {
+    if (query.error) return t("setup.unavailable");
+    if (!query.data || query.data.exhausted) return t("common.loading");
+    return query.data.count === null
+      ? t("admin.awaitingLoaded", { count: query.data.rows.length })
+      : t("admin.awaiting", { count: query.data.count });
+  }
 
   function queueStatus<T>(
     query: { data: T[] | undefined; error: unknown },
@@ -175,10 +197,18 @@ function ReviewWorkspace() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="applications">
-          <ApplicationsPanel query={applications} />
+          <ApplicationsPanel
+            query={applications}
+            page={applicationPage}
+            setPage={setApplicationPage}
+          />
         </TabsContent>
         <TabsContent value="doctor-applications">
-          <DoctorApplicationsPanel query={doctorApplications} />
+          <DoctorApplicationsPanel
+            query={doctorApplications}
+            page={doctorApplicationPage}
+            setPage={setDoctorApplicationPage}
+          />
         </TabsContent>
         <TabsContent value="doctors">
           <DoctorsPanel query={doctorLinks} />
@@ -515,15 +545,56 @@ function PanelState({
   );
 }
 
+function ApplicationPageControls({
+  page,
+  count,
+  rows,
+  onPage,
+}: {
+  page: number;
+  count: number | null;
+  rows: number;
+  onPage: (page: number) => void;
+}) {
+  const { t } = useI18n();
+  const hasNext =
+    count === null
+      ? rows === APPLICATION_REVIEW_PAGE_SIZE
+      : (page + 1) * APPLICATION_REVIEW_PAGE_SIZE < count;
+  if (page === 0 && !hasNext) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" size="sm" disabled={page === 0} onClick={() => onPage(page - 1)}>
+        {t("tour.back")}
+      </Button>
+      <Button variant="outline" size="sm" disabled={!hasNext} onClick={() => onPage(page + 1)}>
+        {t("tour.next")}
+      </Button>
+    </div>
+  );
+}
+
 // ---- Applications
 
-function ApplicationsPanel({ query }: { query: ReturnType<typeof useApplicationsForReview> }) {
+function ApplicationsPanel({
+  query,
+  page,
+  setPage,
+}: {
+  query: ReturnType<typeof useApplicationsForReview>;
+  page: number;
+  setPage: (page: number) => void;
+}) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  const history = useApplicationsForReview(showAll, true);
+  const [historyPage, setHistoryPage] = useState(0);
+  const history = useApplicationsForReview(showAll, historyPage, true);
   const selected = showAll ? history : query;
-  const all = selected.data ?? [];
-  const list = showAll ? all : all.filter((a) => a.status === "submitted");
+  const list = selected.data?.rows ?? [];
+  const historyExhausted = history.data?.exhausted;
+  useEffect(() => {
+    if (historyExhausted) setHistoryPage(0);
+  }, [historyExhausted]);
   return (
     <section aria-label={t("admin.tab.applications")} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -531,7 +602,9 @@ function ApplicationsPanel({ query }: { query: ReturnType<typeof useApplications
           {showAll ? t("admin.showOpen") : t("admin.showAll")}
         </Button>
       </div>
-      {selected.isLoading || selected.error ? (
+      {selected.data?.exhausted ? (
+        <PageLoader compact />
+      ) : selected.isLoading || selected.error ? (
         <PanelState query={selected} errorTitle={t("admin.loadError")} />
       ) : list.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={t("admin.noApplications")} />
@@ -542,6 +615,12 @@ function ApplicationsPanel({ query }: { query: ReturnType<typeof useApplications
           ))}
         </ul>
       )}
+      <ApplicationPageControls
+        page={showAll ? historyPage : page}
+        count={selected.data?.count ?? null}
+        rows={list.length}
+        onPage={showAll ? setHistoryPage : setPage}
+      />
     </section>
   );
 }
@@ -663,16 +742,23 @@ function ApplicationReview({ application: a }: { application: ProviderApplicatio
 
 function DoctorApplicationsPanel({
   query,
+  page,
+  setPage,
 }: {
   query: ReturnType<typeof useDoctorApplicationsForReview>;
+  page: number;
+  setPage: (page: number) => void;
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
-  const history = useDoctorApplicationsForReview(showAll, true);
+  const [historyPage, setHistoryPage] = useState(0);
+  const history = useDoctorApplicationsForReview(showAll, historyPage, true);
   const selected = showAll ? history : query;
-  const all = selected.data ?? [];
-  const open = all.filter((a) => a.status === "submitted");
-  const list = showAll ? all : open;
+  const list = selected.data?.rows ?? [];
+  const historyExhausted = history.data?.exhausted;
+  useEffect(() => {
+    if (historyExhausted) setHistoryPage(0);
+  }, [historyExhausted]);
   return (
     <section aria-label={t("admin.tab.doctorApplications")} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -681,7 +767,9 @@ function DoctorApplicationsPanel({
         </Button>
       </div>
       <InfoNotice className="text-sm">{t("admin.doctorApplicationsHelp")}</InfoNotice>
-      {selected.isLoading || selected.error ? (
+      {selected.data?.exhausted ? (
+        <PageLoader compact />
+      ) : selected.isLoading || selected.error ? (
         <PanelState query={selected} errorTitle={t("admin.loadError")} />
       ) : list.length === 0 ? (
         <EmptyState icon={ShieldCheck} title={t("admin.noApplications")} />
@@ -692,6 +780,12 @@ function DoctorApplicationsPanel({
           ))}
         </ul>
       )}
+      <ApplicationPageControls
+        page={showAll ? historyPage : page}
+        count={selected.data?.count ?? null}
+        rows={list.length}
+        onPage={showAll ? setHistoryPage : setPage}
+      />
     </section>
   );
 }

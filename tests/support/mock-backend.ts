@@ -1010,7 +1010,11 @@ export async function mockBackend(
           state.applications.unshift(created);
           return respond([created]);
         }
-        return respond(state.applications);
+        return respond(
+          url.searchParams.get("status") === "eq.submitted"
+            ? state.applications.filter((application) => application["status"] === "submitted")
+            : state.applications,
+        );
       }
       case "candidate_facilities":
       case "candidate_doctors":
@@ -1164,7 +1168,13 @@ export async function mockBackend(
           state.doctorApplications.unshift(created);
           return respond([{ id: created["id"] }]);
         }
-        return respond(state.doctorApplications);
+        return respond(
+          url.searchParams.get("status") === "eq.submitted"
+            ? state.doctorApplications.filter(
+                (application) => application["status"] === "submitted",
+              )
+            : state.doctorApplications,
+        );
       }
       case "doctor_schedules": {
         const filter = (key: string) => url.searchParams.get(key)?.replace(/^eq\./, "");
