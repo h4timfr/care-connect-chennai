@@ -43,7 +43,8 @@ function ClinicDoctors() {
   const links = useClinicDoctorLinks(activeClinic?.id);
   const schedules = useClinicSchedules(activeClinic?.id);
   const isAdmin = activeClinic?.memberRole === "clinic_admin";
-  const requests = useDoctorClinicLinkRequests(activeClinic?.id, isAdmin && !activeClinic.isSample);
+  const canManageLinks = isAdmin && !activeClinic.isSample;
+  const requests = useDoctorClinicLinkRequests(activeClinic?.id, canManageLinks);
   const [proposedScope, setProposedScope] = useState("");
   const scope = [user?.id, activeClinic?.id].join(":");
   const proposing = proposedScope === scope;
@@ -86,7 +87,7 @@ function ClinicDoctors() {
           <EmptyState
             icon={UserPlus}
             title={t("clinicDoctors.none")}
-            {...(isAdmin ? { description: t("clinicDoctors.noneAdmin") } : {})}
+            {...(canManageLinks ? { description: t("clinicDoctors.noneAdmin") } : {})}
           />
         ) : (
           <ul className="grid items-start gap-4 xl:grid-cols-2">
@@ -110,7 +111,9 @@ function ClinicDoctors() {
             ))}
           </ul>
         )}
-        {isAdmin ? (
+        {activeClinic.isSample ? (
+          <p className="text-sm text-muted-foreground">{t("admin.demoReadOnly")}</p>
+        ) : canManageLinks ? (
           proposing ? (
             <ProposeDoctorForm
               key={scope}
@@ -137,7 +140,7 @@ function ClinicDoctors() {
   return (
     <ClinicShell title={title} description={subtitle}>
       <div className="space-y-5">
-        {isAdmin && !activeClinic.isSample ? (
+        {canManageLinks ? (
           <DoctorClinicLinkRequests
             key={`${user?.id}:${activeClinic.id}`}
             clinicId={activeClinic.id}
