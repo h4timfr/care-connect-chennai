@@ -35,7 +35,10 @@ function ClinicProfile() {
     return (
       <PatientShell>
         {catalog.isLoading ? (
-          <PageLoader label={t("clinic.loading")} />
+          // Keep the footer below the first viewport while clinic details populate it.
+          <div className="mx-auto min-h-svh max-w-4xl">
+            <PageLoader label={t("clinic.loading")} />
+          </div>
         ) : catalog.error ? (
           <ErrorState
             title={t("clinic.loadError")}
@@ -78,7 +81,9 @@ function ClinicProfile() {
         <section className="surface-card overflow-hidden">
           <div className="flex flex-col justify-between gap-5 p-5 sm:flex-row sm:items-start sm:p-8">
             <div className="min-w-0">
-              <h1 className="font-display text-3xl font-bold">{clinic.name}</h1>
+              <h1 className="font-display text-3xl font-bold [overflow-wrap:anywhere]">
+                {clinic.name}
+              </h1>
               {clinic.area ? (
                 <p className="mt-1 text-lg text-muted-foreground">{clinic.area}</p>
               ) : null}
@@ -172,7 +177,7 @@ function ClinicProfile() {
               <div className="space-y-3 text-sm text-muted-foreground">
                 <p className="flex items-start gap-2">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-foreground" aria-hidden />
-                  {clinic.address}
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{clinic.address}</span>
                 </p>
                 {patientContactable && telHref(clinic.phone) ? (
                   <a
