@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "./client";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { authSessionStorage, supabase } from "./client";
 import { useAuth } from "./auth";
 import { patientAppointmentsQueryKey } from "./query-keys";
 import { sessionAuthorization } from "./session-authorization";
@@ -83,6 +83,7 @@ export function useClinicAppointments(clinicIds: string[], options?: { enabled?:
 
 /** Maps the booking RPC's validation exceptions to messages a patient can act on. */
 export function describeBookingError(error: unknown): MessageKey {
+  if (error instanceof BookingOutcomeUnknown) return "bookingError.outcomeUnknown";
   if (isNetworkError(error)) return describeDataError(error);
   const message = messageOf(error);
   const code = codeOf(error);
@@ -107,11 +108,49 @@ export const SLOT_GONE_ERRORS: readonly MessageKey[] = [
 ];
 
 export interface BookingRequest {
+  requestId: string;
   doctorId: string;
   clinicId: string;
   date: string;
   time: string;
   reason: string;
+}
+
+class BookingOutcomeUnknown extends Error {}
+
+export async function isCurrentBookingOwner(ownerId: string) {
+  if (authSessionStorage) return authSessionStorage.matchesOwner(ownerId);
+  try {
+    await sessionAuthorization(supabase.auth, ownerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getBookingRequest(ownerId: string, requestId: string) {
+  const authorization = await sessionAuthorization(supabase.auth, ownerId);
+  const { data, error } = await supabase
+    .rpc("get_booking_request", { p_request_id: requestId })
+    .setHeader("Authorization", authorization)
+    .abortSignal(AbortSignal.timeout(8_000))
+    .retry(false)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapAppointment(data, "You") : null;
+}
+
+export function cachePatientAppointment(
+  queryClient: QueryClient,
+  ownerId: string,
+  appointment: Appointment,
+) {
+  // Keep an already-loaded list truthful while its owner-scoped query revalidates.
+  queryClient.setQueryData<Appointment[]>(
+    patientAppointmentsQueryKey(ownerId, appointment.patientId),
+    (previous) =>
+      previous ? [appointment, ...previous.filter((a) => a.id !== appointment.id)] : previous,
+  );
 }
 
 export function useBookAppointment() {
@@ -122,26 +161,30 @@ export function useBookAppointment() {
     // slot against the clinic schedule, so only the selection is sent from the browser.
     mutationFn: async (request: BookingRequest & { ownerId: string }) => {
       const authorization = await sessionAuthorization(supabase.auth, request.ownerId);
-      const { data, error } = await supabase
-        .rpc("book_appointment", {
+      const { data, error, status } = await supabase
+        .rpc("book_appointment_with_request", {
+          p_request_id: request.requestId,
           p_doctor_id: request.doctorId,
           p_clinic_id: request.clinicId,
           p_date: request.date,
           p_time: request.time,
           p_reason: request.reason,
         })
-        .setHeader("Authorization", authorization);
-      if (error) throw error;
+        .setHeader("Authorization", authorization)
+        .abortSignal(AbortSignal.timeout(20_000))
+        .retry(false);
+      if (error) {
+        if (status === 0 || status >= 500 || codeOf(error) === "22023") {
+          // A read can prove a prior commit without scheduling another appointment.
+          const recovered = await getBookingRequest(request.ownerId, request.requestId).catch(
+            () => null,
+          );
+          if (recovered) return recovered;
+          if (status === 0 || status >= 500) throw new BookingOutcomeUnknown();
+        }
+        throw error;
+      }
       return mapAppointment(data, "You");
-    },
-    onSuccess: (appointment, request) => {
-      // Add the row the RPC returned to a cached list right away, so the appointment page we
-      // navigate to doesn't report it missing while the list revalidates.
-      queryClient.setQueryData<Appointment[]>(
-        patientAppointmentsQueryKey(request.ownerId, appointment.patientId),
-        (previous) =>
-          previous ? [appointment, ...previous.filter((a) => a.id !== appointment.id)] : previous,
-      );
     },
     onSettled: (_data, _error, request) => {
       // Success or failure, the slot grid for this doctor/date may be stale now.

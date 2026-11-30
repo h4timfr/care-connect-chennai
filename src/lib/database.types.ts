@@ -1027,6 +1027,23 @@ export type Database = {
           isSetofReturn: false;
         };
       };
+      book_appointment_with_request: {
+        Args: Database["public"]["Functions"]["book_appointment"]["Args"] & {
+          p_request_id: string;
+        };
+        Returns: Database["public"]["Tables"]["appointments"]["Row"];
+        SetofOptions: Database["public"]["Functions"]["book_appointment"]["SetofOptions"];
+      };
+      get_booking_request: {
+        Args: { p_request_id: string };
+        Returns: Database["public"]["Tables"]["appointments"]["Row"][];
+        SetofOptions: {
+          from: "*";
+          to: "appointments";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       admin_set_clinic_publication_state: {
         Args: {
           p_booking_enabled: boolean;

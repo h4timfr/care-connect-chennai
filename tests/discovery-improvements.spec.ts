@@ -118,7 +118,7 @@ test("discovery slot selection preserves doctor, clinic and date through booking
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   await page.getByRole("button", { name: "Request appointment" }).dblclick();
   await expect(page).toHaveURL(new RegExp(`/appointments/${ids.appointment}$`));
-  const calls = mock.callsTo("POST", "/rest/v1/rpc/book_appointment");
+  const calls = mock.callsTo("POST", "/rest/v1/rpc/book_appointment_with_request");
   expect(calls).toHaveLength(1);
   expect(calls[0]?.body).toMatchObject({
     p_doctor_id: ids.doctorVerified,
@@ -148,5 +148,5 @@ test("a patient can change a preselected time by keyboard on a narrow screen", a
   await expect(
     page.getByRole("region", { name: "Review your appointment" }).getByText(/6:30 PM.*IST/),
   ).toBeVisible();
-  expect(mock.callsTo("POST", "/rpc/book_appointment")).toHaveLength(0);
+  expect(mock.callsTo("POST", "/rpc/book_appointment_with_request")).toHaveLength(0);
 });

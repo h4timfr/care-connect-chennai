@@ -40,6 +40,7 @@ export interface MockState {
   conversations: Row[] | "error";
   slots: Row[];
   bookResult: { status: number; body: unknown } | null;
+  loseBookingResponse: boolean;
   failMessageInsert: boolean;
   loseMessageInsertResponse: boolean;
   failStatusUpdate: boolean;
@@ -307,6 +308,7 @@ export function defaultState(): MockState {
       { slot_time: "18:30:00", available: true },
     ],
     bookResult: null,
+    loseBookingResponse: false,
     failMessageInsert: false,
     loseMessageInsertResponse: false,
     failStatusUpdate: false,
@@ -444,6 +446,7 @@ export async function mockBackend(
     throw new Error("Mocked Playwright tests require the isolated careconnect-test.invalid URL.");
   }
   const state: MockState = { ...defaultState(), ...overrides };
+  const bookingRequests = new Map<string, Row>();
   const backend: MockBackend = {
     state,
     calls: [],
@@ -644,9 +647,30 @@ export async function mockBackend(
       });
       return route.fulfill({ status: 204, headers: corsHeaders() });
     }
-    if (path === "/rest/v1/rpc/book_appointment") {
-      if (state.bookResult) return json(route, state.bookResult.status, state.bookResult.body);
+    if (
+      path === "/rest/v1/rpc/book_appointment_with_request" ||
+      path === "/rest/v1/rpc/get_booking_request"
+    ) {
+      const token = request.headers()["authorization"]?.split(" ")[1]?.split(".");
+      const owner =
+        token?.[1] && token[2] === "test-signature"
+          ? (JSON.parse(Buffer.from(token[1], "base64url").toString()) as { sub: string }).sub
+          : null;
+      if (!owner) return json(route, 401, { code: "42501" });
       const args = (body ?? {}) as Row;
+      const requestId = args["p_request_id"];
+      const key = `${owner}:${String(requestId)}`;
+      const recorded = bookingRequests.get(key);
+      if (path.endsWith("/get_booking_request")) return respond(recorded ? [recorded] : []);
+      if (state.bookResult) return json(route, state.bookResult.status, state.bookResult.body);
+      if (recorded) {
+        const matches = ["doctor_id", "clinic_id", "date", "time", "reason"].every(
+          (field) => recorded[field] === args[`p_${field}`],
+        );
+        return matches
+          ? json(route, 200, recorded)
+          : json(route, 400, { code: "22023", message: "Request already used." });
+      }
       const created = {
         id: ids.appointment,
         patient_id: ids.patient,
@@ -659,7 +683,12 @@ export async function mockBackend(
         fee: 400,
         created_at: new Date().toISOString(),
       };
+      bookingRequests.set(key, created);
       if (Array.isArray(state.appointments)) state.appointments.push(created);
+      if (state.loseBookingResponse) {
+        state.loseBookingResponse = false;
+        return route.abort("failed");
+      }
       return json(route, 200, created);
     }
     if (path.startsWith("/rest/v1/rpc/toggle_saved_")) return json(route, 200, []);
