@@ -177,6 +177,27 @@ export function sharedAuthStorage(key: string, authUrl: URL) {
   return {
     adapter,
     fetch: guardedFetch,
+    onSharedSessionChange(listener: () => void) {
+      let subscribed = true;
+      const notify = () => {
+        if (subscribed) listener();
+      };
+      const onStorage = (event: StorageEvent) => {
+        if (event.storageArea !== storage) return;
+        if (event.key === revisionKey) {
+          // The writing tab holds the lock for both writes. Wait for it to finish
+          // before rereading the shared session.
+          void locked(() => {}).then(notify, notify);
+        } else if (event.key === null || (event.key === key && event.newValue === null)) {
+          notify();
+        }
+      };
+      window.addEventListener("storage", onStorage);
+      return () => {
+        subscribed = false;
+        window.removeEventListener("storage", onStorage);
+      };
+    },
     matchesOwner(ownerId: string | undefined) {
       try {
         return decodeSession(storage.getItem(key))?.user.id === ownerId;

@@ -1,7 +1,8 @@
 import { pageTitles } from "@/lib/page-titles";
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowLeft, Loader2, SearchX } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { PatientShell } from "@/components/layout/PatientShell";
 import {
@@ -19,12 +20,20 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useProtectedRoute } from "@/hooks/useProtectedRoute";
 import { addDays, isoDate } from "@/lib/format";
-import { Trans, useI18n } from "@/lib/i18n";
+import { Trans, useI18n, type MessageKey } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
-import { SLOT_GONE_ERRORS, describeBookingError } from "@/lib/supabase/appointments";
+import {
+  SLOT_GONE_ERRORS,
+  PriorBookingRecorded,
+  cachePatientAppointment,
+  describeBookingError,
+  getBookingRequest,
+  isCurrentBookingOwner,
+} from "@/lib/supabase/appointments";
 import { describeDataError } from "@/lib/supabase/errors";
 import { bookableClinicIds, useDoctorAvailability } from "@/lib/supabase/queries";
 import { cn } from "@/lib/utils";
+import type { Appointment } from "@/lib/types";
 
 interface BookSearch {
   date?: string | undefined;
@@ -41,6 +50,33 @@ function isCalendarDate(value: string) {
   return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 const MAX_REASON_LENGTH = 500;
+const REQUEST_ID_PATTERN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function readBookingRequestId(storageKey: string) {
+  try {
+    const value = sessionStorage.getItem(storageKey);
+    return value && REQUEST_ID_PATTERN.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberBookingRequestId(storageKey: string, requestId: string) {
+  try {
+    // Keep only an opaque identifier in this tab. The reason and selection never enter storage.
+    sessionStorage.setItem(storageKey, requestId);
+  } catch {
+    // The in-memory ID still protects retries until the tab reloads.
+  }
+}
+
+function forgetBookingRequestId(storageKey: string, requestId: string) {
+  try {
+    if (sessionStorage.getItem(storageKey) === requestId) sessionStorage.removeItem(storageKey);
+  } catch {
+    // Storage may be disabled or cleared while submitting.
+  }
+}
 
 export const Route = createFileRoute("/book/$doctorId")({
   // TanStack Router merges validated values over the raw URL search, so a key left out here would
@@ -155,7 +191,8 @@ function BookAppointment() {
 
         {clinics.length ? (
           <BookingForm
-            key={doctor.id}
+            key={`${user.id}:${doctor.id}`}
+            ownerId={user.id}
             doctorId={doctor.id}
             fee={doctor.consultationFee}
             clinics={clinics}
@@ -186,17 +223,20 @@ function BookAppointment() {
 }
 
 function BookingForm({
+  ownerId,
   doctorId,
   fee,
   clinics,
   initial,
 }: {
+  ownerId: string;
   doctorId: string;
   fee: number;
   clinics: { id: string; name: string; address: string }[];
   initial: BookSearch;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { bookAppointment } = useApp();
   const [clinicId, setClinicId] = useState(
     clinics.some((c) => c.id === initial.clinicId) ? initial.clinicId! : clinics[0]!.id,
@@ -217,9 +257,68 @@ function BookingForm({
   const [reason, setReason] = useState("");
   const [editingSlot, setEditingSlot] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const [priorAppointmentId, setPriorAppointmentId] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  const pendingRequest = useRef<string | null>(null);
   const timeHeading = useRef<HTMLHeadingElement>(null);
+  const storageKey = `careconnect.booking-request:${ownerId}:${doctorId}`;
+
+  const openAppointment = useCallback(
+    async (appointment: Appointment, requestId: string) => {
+      if (
+        !mounted.current ||
+        appointment.doctorId !== doctorId ||
+        !(await isCurrentBookingOwner(ownerId)) ||
+        !mounted.current
+      ) {
+        return false;
+      }
+      forgetBookingRequestId(storageKey, requestId);
+      pendingRequest.current = null;
+      cachePatientAppointment(queryClient, ownerId, appointment);
+      // Back shouldn't return to a form for an appointment that now exists.
+      void navigate({
+        to: "/appointments/$appointmentId",
+        params: { appointmentId: appointment.id },
+        replace: true,
+      });
+      return true;
+    },
+    [doctorId, navigate, ownerId, queryClient, storageKey],
+  );
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const requestId = readBookingRequestId(storageKey);
+    if (!requestId) return;
+    let cancelled = false;
+    pendingRequest.current = requestId;
+    setRecovering(true);
+    void getBookingRequest(ownerId, requestId)
+      .then(async (appointment) => {
+        if (cancelled) return;
+        if (!appointment || !(await openAppointment(appointment, requestId))) {
+          if (!cancelled) setError("bookingError.outcomeUnknown");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setError("bookingError.outcomeUnknown");
+      })
+      .finally(() => {
+        if (!cancelled) setRecovering(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openAppointment, ownerId, storageKey]);
   const { t, fmt } = useI18n();
   useEffect(() => {
     if (editingSlot) timeHeading.current?.focus();
@@ -254,41 +353,59 @@ function BookingForm({
   };
 
   const confirm = async () => {
-    if (inFlight.current || !selectedAvailable) return;
+    if (inFlight.current || recovering || !selectedAvailable) return;
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    setPriorAppointmentId(null);
+    const existingRequestId = pendingRequest.current;
+    const requestId = existingRequestId ?? crypto.randomUUID();
+    pendingRequest.current = requestId;
+    rememberBookingRequestId(storageKey, requestId);
     try {
       const appointment = await bookAppointment({
+        requestId,
         doctorId,
         clinicId,
         date,
         time,
         reason: reason.trim(),
       });
-      toast.success(t("book.requested"));
-      // Replace the booking form in history: Back shouldn't return to a form for an
-      // appointment that now exists.
-      navigate({
-        to: "/appointments/$appointmentId",
-        params: { appointmentId: appointment.id },
-        replace: true,
-      });
+      if (await openAppointment(appointment, requestId)) {
+        if (appointment.status === "pending") toast.success(t("book.requested"));
+      }
     } catch (err) {
+      if (!mounted.current) return;
+      if (err instanceof PriorBookingRecorded) {
+        if (!(await isCurrentBookingOwner(ownerId)) || !mounted.current) return;
+        forgetBookingRequestId(storageKey, requestId);
+        pendingRequest.current = null;
+        cachePatientAppointment(queryClient, ownerId, err.appointment);
+        setPriorAppointmentId(err.appointment.id);
+        return;
+      }
       const key = describeBookingError(err);
-      setError(t(key));
+      setError(key);
+      if (!existingRequestId && key !== "bookingError.outcomeUnknown") {
+        forgetBookingRequestId(storageKey, requestId);
+        pendingRequest.current = null;
+      }
       if (SLOT_GONE_ERRORS.includes(key)) {
         setTime("");
         void availability.refetch();
       }
     } finally {
       inFlight.current = false;
-      setSubmitting(false);
+      if (mounted.current) setSubmitting(false);
     }
   };
 
   return (
-    <fieldset disabled={submitting} aria-label={t("book.title")} className="min-w-0 space-y-6">
+    <fieldset
+      disabled={submitting || recovering}
+      aria-label={t("book.title")}
+      className="min-w-0 space-y-6"
+    >
       {!compactReview && clinics.length > 1 ? (
         <section className="surface-card space-y-3 p-5" aria-labelledby="clinic-heading">
           <h2 id="clinic-heading" className="font-medium">
@@ -418,18 +535,32 @@ function BookingForm({
             className="flex gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-            <p>{error}</p>
+            <p>{t(error)}</p>
+          </div>
+        ) : null}
+        {priorAppointmentId ? (
+          <div role="alert" className="space-y-1 rounded-lg border p-3 text-sm">
+            <p>{t("bookingError.priorRecorded")}</p>
+            <Link
+              to="/appointments/$appointmentId"
+              params={{ appointmentId: priorAppointmentId }}
+              className="font-medium underline"
+            >
+              {t("appointment.viewDetails")}
+            </Link>
           </div>
         ) : null}
 
         <Button
           size="lg"
           className="w-full"
-          disabled={!selectedAvailable || submitting}
+          disabled={!selectedAvailable || submitting || recovering}
           onClick={confirm}
         >
-          {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-          {submitting ? t("book.requesting") : t("book.request")}
+          {submitting || recovering ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : null}
+          {recovering ? t("slots.checking") : submitting ? t("book.requesting") : t("book.request")}
         </Button>
         <p className="text-center text-xs text-muted-foreground">{t("book.noPayment")}</p>
       </section>

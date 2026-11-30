@@ -726,7 +726,7 @@ test.describe("Booking", () => {
     await expect(takenSlot).toBeDisabled();
     await expect(takenSlot).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByRole("button", { name: "Request appointment" })).toBeDisabled();
-    expect(mock.callsTo("POST", "/rest/v1/rpc/book_appointment")).toHaveLength(0);
+    expect(mock.callsTo("POST", "/rest/v1/rpc/book_appointment_with_request")).toHaveLength(0);
     await page.getByRole("button", { name: "9:30 AM" }).click();
     await expect(page.getByRole("button", { name: "Request appointment" })).toBeEnabled();
   });
@@ -759,7 +759,7 @@ test.describe("Booking", () => {
     const pending = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await page.route("**/rpc/book_appointment", async (route) => {
+    await page.route("**/rpc/book_appointment_with_request", async (route) => {
       await pending;
       await route.fallback();
     });
@@ -771,7 +771,7 @@ test.describe("Booking", () => {
     const tomorrow = page.getByRole("group", { name: "Choose a date" }).getByRole("button").nth(1);
     await morning.click();
     await reason.fill("Follow-up");
-    const sent = page.waitForRequest("**/rpc/book_appointment");
+    const sent = page.waitForRequest("**/rpc/book_appointment_with_request");
     await page.getByRole("button", { name: "Request appointment" }).click();
     try {
       expect((await sent).postDataJSON()).toMatchObject({
@@ -792,7 +792,7 @@ test.describe("Booking", () => {
     await evening.click();
     await expect(evening).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Request appointment" })).toBeEnabled();
-    expect(mock.callsTo("POST", "/rest/v1/rpc/book_appointment")).toHaveLength(1);
+    expect(mock.callsTo("POST", "/rest/v1/rpc/book_appointment_with_request")).toHaveLength(1);
   });
 
   test("books through the RPC exactly once and shows the pending request", async ({
@@ -811,7 +811,7 @@ test.describe("Booking", () => {
     await expect(page).toHaveURL(new RegExp(`/appointments/${ids.appointment}$`));
     await expect(page.getByText("Awaiting confirmation").first()).toBeVisible();
 
-    const calls = mock.callsTo("POST", "/rest/v1/rpc/book_appointment");
+    const calls = mock.callsTo("POST", "/rest/v1/rpc/book_appointment_with_request");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.body).toMatchObject({
       p_doctor_id: ids.doctorVerified,
@@ -825,6 +825,46 @@ test.describe("Booking", () => {
     // Back skips the submitted booking form and returns to the doctor's profile.
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
+  });
+
+  test("a delayed booking result does not navigate away after leaving the form", async ({
+    page,
+    backend,
+  }) => {
+    const mock = await backend();
+    enablePatientContact(mock.state, ids.clinicA, true);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/rest/v1/rpc/book_appointment_with_request", async (route) => {
+      await pending;
+      await route.fallback();
+    });
+
+    await page.goto(`/doctors/${ids.doctorVerified}`);
+    await page.getByRole("link", { name: "Book appointment" }).click();
+    await page.getByRole("button", { name: "6:30 PM" }).click();
+    await page.getByLabel("Reason for visit (optional)").fill("Synthetic follow-up");
+    const submitted = page.waitForRequest("**/rest/v1/rpc/book_appointment_with_request");
+    try {
+      await page.getByRole("button", { name: "Request appointment" }).click();
+      expect((await submitted).postDataJSON()).toMatchObject({ p_reason: "Synthetic follow-up" });
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
+      await expect(page.getByRole("link", { name: "Book appointment" })).toBeVisible();
+
+      const response = page.waitForResponse("**/rest/v1/rpc/book_appointment_with_request");
+      release();
+      expect((await response).ok()).toBe(true);
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      );
+      await expect(page).toHaveURL(new RegExp(`/doctors/${ids.doctorVerified}$`));
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+    } finally {
+      release();
+    }
   });
 
   test("after booking, the new appointment page never flashes 'not found'", async ({

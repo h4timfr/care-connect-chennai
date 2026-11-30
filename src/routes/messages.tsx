@@ -167,7 +167,7 @@ function Inbox({
     await send(
       (body, id) =>
         active.kind === "doctor_appointment" && active.appointmentId
-          ? privateReply.mutateAsync({ appointmentId: active.appointmentId, body, messageId: id })
+          ? privateReply({ appointmentId: active.appointmentId, body, messageId: id })
           : sendMessage(active.id, body, id),
       (err) =>
         isNetworkError(err)

@@ -1,0 +1,1 @@
+export const APPLICATION_REVIEW_PAGE_SIZE = 200;

@@ -35,7 +35,7 @@ test.describe("Online booking availability", () => {
     await page.goto(`/book/${ids.doctorPending}`);
     await expect(page.getByText(/isn't accepting online bookings right now/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Request appointment" })).toHaveCount(0);
-    expect(mock.callsTo("POST", "/rpc/book_appointment")).toHaveLength(0);
+    expect(mock.callsTo("POST", "/rpc/book_appointment_with_request")).toHaveLength(0);
   });
 });
 

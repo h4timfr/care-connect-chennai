@@ -1,6 +1,26 @@
 import { expect, test } from "./support/fixtures";
 import { ids } from "./support/mock-backend";
 
+test("a demo clinic administrator can inspect pending links without starting a proposal", async ({
+  page,
+  backend,
+}) => {
+  const mock = await backend();
+  const demoClinic = mock.state.clinics.find((clinic) => clinic["id"] === ids.clinicB)!;
+  mock.state.memberships = [
+    { clinic_id: ids.clinicB, role: "clinic_admin", active: true, clinics: demoClinic },
+  ];
+
+  await page.goto("/clinic/doctors");
+
+  const doctor = page.getByRole("listitem").filter({ hasText: "Dr. Pending Tester" });
+  await expect(doctor).toContainText("Awaiting verification");
+  await expect(page.getByText("Read-only view of test and demo relationships.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Propose a doctor" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Link an existing doctor" })).toHaveCount(0);
+  expect(mock.callsTo("POST", "/rest/v1/rpc/clinic_propose_doctor")).toHaveLength(0);
+});
+
 test("a pending linked doctor sees their unpublished clinic name", async ({ page, backend }) => {
   const mock = await backend({ hiddenDoctorClinicIds: [ids.clinicB] });
   mock.state.doctors[1]!["user_id"] = ids.user;

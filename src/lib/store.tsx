@@ -286,7 +286,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const bookAppointment = useCallback(
     async (input: BookingRequest) => {
       if (!auth.user) throw new Error("Please sign in to book an appointment.");
-      return book(input);
+      return book({ ...input, ownerId: auth.user.id });
     },
     [auth.user, book],
   );

@@ -314,6 +314,10 @@ export const en = {
   "book.request": "Request appointment",
   "book.noPayment":
     "No payment is taken online. Your request stays pending until the clinic confirms it.",
+  "bookingError.priorRecorded":
+    "Your earlier request was received. This attempt did not create another appointment.",
+  "bookingError.outcomeUnknown":
+    "We couldn't verify whether your request was received. Check your appointments before trying again.",
   "bookingError.slotTaken": "That time slot is no longer available. Please choose another time.",
   "bookingError.notBookable":
     "This doctor isn't accepting online bookings at this clinic right now.",

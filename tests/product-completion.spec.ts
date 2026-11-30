@@ -393,6 +393,7 @@ test.describe("Clinic doctors", () => {
 
   test("a clinic admin proposes a doctor, who starts pending", async ({ page, backend }) => {
     const mock = await backend();
+    mock.state.clinics[0]!["is_demo"] = false;
     mock.state.memberships = [adminMembership(mock.state.clinics[0])];
     await page.goto("/clinic/doctors");
     await page.getByRole("button", { name: "Propose a doctor" }).click();
@@ -419,6 +420,7 @@ test.describe("Clinic doctors", () => {
 
   test("clinic staff (not admins) cannot propose doctors", async ({ page, backend }) => {
     const mock = await backend();
+    mock.state.clinics[0]!["is_demo"] = false;
     mock.state.memberships = [{ ...adminMembership(mock.state.clinics[0]), role: "clinic_staff" }];
     await page.goto("/clinic/doctors");
     await expect(page.getByText("Only your clinic's administrator can propose")).toBeVisible();

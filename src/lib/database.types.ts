@@ -948,6 +948,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      prelaunch_send_test_message: {
+        Args: { p_run: string; p_request_id: string; p_body: string };
+        Returns: Json;
+      };
       prelaunch_test: {
         Args: {
           p_action?: string;
@@ -1021,6 +1025,23 @@ export type Database = {
           to: "appointments";
           isOneToOne: true;
           isSetofReturn: false;
+        };
+      };
+      book_appointment_with_request: {
+        Args: Database["public"]["Functions"]["book_appointment"]["Args"] & {
+          p_request_id: string;
+        };
+        Returns: Database["public"]["Tables"]["appointments"]["Row"];
+        SetofOptions: Database["public"]["Functions"]["book_appointment"]["SetofOptions"];
+      };
+      get_booking_request: {
+        Args: { p_request_id: string };
+        Returns: Database["public"]["Tables"]["appointments"]["Row"][];
+        SetofOptions: {
+          from: "*";
+          to: "appointments";
+          isOneToOne: false;
+          isSetofReturn: true;
         };
       };
       admin_set_clinic_publication_state: {

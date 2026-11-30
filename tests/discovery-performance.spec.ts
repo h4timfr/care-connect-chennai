@@ -40,6 +40,35 @@ test("Discovery keeps its heading stable when the auth placeholder is retired", 
   expect(Math.abs(settled.y - headingPosition.y)).toBeLessThanOrEqual(1);
 });
 
+test("Discovery keeps first-visit controls from shifting below loading results", async ({
+  page,
+  backend,
+}) => {
+  await backend({}, { signedIn: false });
+  let finishCatalog!: () => void;
+  const catalogReady = new Promise<void>((resolve) => {
+    finishCatalog = resolve;
+  });
+  await page.route(
+    (url) => url.hostname === "careconnect-test.invalid" && url.pathname === "/rest/v1/doctors",
+    async (route) => {
+      await catalogReady;
+      await route.fallback();
+    },
+  );
+  const welcome = page.getByRole("region", { name: en["welcome.title"] });
+  try {
+    await page.goto("/discover");
+    await expect(page.getByRole("link", { name: en["nav.signIn"], exact: true })).toBeVisible();
+    await expect(page.getByRole("status", { name: en["discover.loadingDoctors"] })).toBeVisible();
+    await expect(welcome).toHaveCount(0);
+  } finally {
+    finishCatalog();
+  }
+  await expect(page.getByRole("link", { name: "Dr. Verified Tester", exact: true })).toBeVisible();
+  await expect(welcome).toBeVisible();
+});
+
 test("Home uses its server dictionary and keeps clinic workspace code off the initial page", async ({
   page,
   backend,

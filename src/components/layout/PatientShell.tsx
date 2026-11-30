@@ -64,9 +64,11 @@ export function PatientPageHeading({
 export function PatientShell({
   children,
   compact = false,
+  welcomeReady = true,
 }: {
   children: ReactNode;
   compact?: boolean;
+  welcomeReady?: boolean;
 }) {
   const mainRef = useRef<HTMLElement>(null);
   const [startTour, setStartTour] = useState(0);
@@ -186,7 +188,7 @@ export function PatientShell({
         )}
       >
         {children}
-        {pathname === "/" || pathname === "/discover" ? (
+        {welcomeReady && (pathname === "/" || pathname === "/discover") ? (
           <FirstVisitLanguage
             onDismiss={focusMain}
             onStartTour={() => setStartTour((value) => value + 1)}

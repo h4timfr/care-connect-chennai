@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "./client";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { authSessionStorage, supabase } from "./client";
 import { useAuth } from "./auth";
 import { patientAppointmentsQueryKey } from "./query-keys";
+import { sessionAuthorization } from "./session-authorization";
 import { codeOf, describeDataError, isNetworkError, messageOf } from "./errors";
 import type { Database } from "@/lib/database.types";
 import { isAppointmentInPast } from "@/lib/appointment-time";
@@ -82,6 +83,7 @@ export function useClinicAppointments(clinicIds: string[], options?: { enabled?:
 
 /** Maps the booking RPC's validation exceptions to messages a patient can act on. */
 export function describeBookingError(error: unknown): MessageKey {
+  if (error instanceof BookingOutcomeUnknown) return "bookingError.outcomeUnknown";
   if (isNetworkError(error)) return describeDataError(error);
   const message = messageOf(error);
   const code = codeOf(error);
@@ -106,6 +108,7 @@ export const SLOT_GONE_ERRORS: readonly MessageKey[] = [
 ];
 
 export interface BookingRequest {
+  requestId: string;
   doctorId: string;
   clinicId: string;
   date: string;
@@ -113,32 +116,90 @@ export interface BookingRequest {
   reason: string;
 }
 
+class BookingOutcomeUnknown extends Error {}
+
+export class PriorBookingRecorded extends Error {
+  constructor(readonly appointment: Appointment) {
+    super("An earlier booking was recorded for this request ID.");
+  }
+}
+
+export async function isCurrentBookingOwner(ownerId: string) {
+  if (authSessionStorage) return authSessionStorage.matchesOwner(ownerId);
+  try {
+    await sessionAuthorization(supabase.auth, ownerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getBookingRequest(ownerId: string, requestId: string) {
+  const authorization = await sessionAuthorization(supabase.auth, ownerId);
+  const { data, error } = await supabase
+    .rpc("get_booking_request", { p_request_id: requestId })
+    .setHeader("Authorization", authorization)
+    .abortSignal(AbortSignal.timeout(8_000))
+    .retry(false)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? mapAppointment(data, "You") : null;
+}
+
+export function cachePatientAppointment(
+  queryClient: QueryClient,
+  ownerId: string,
+  appointment: Appointment,
+) {
+  // Keep an already-loaded list truthful while its owner-scoped query revalidates.
+  queryClient.setQueryData<Appointment[]>(
+    patientAppointmentsQueryKey(ownerId, appointment.patientId),
+    (previous) =>
+      previous ? [appointment, ...previous.filter((a) => a.id !== appointment.id)] : previous,
+  );
+}
+
 export function useBookAppointment() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
   return useMutation({
     // The RPC derives the patient from auth.uid(), looks up the authoritative fee and validates the
     // slot against the clinic schedule, so only the selection is sent from the browser.
-    mutationFn: async (request: BookingRequest) => {
-      const { data, error } = await supabase.rpc("book_appointment", {
-        p_doctor_id: request.doctorId,
-        p_clinic_id: request.clinicId,
-        p_date: request.date,
-        p_time: request.time,
-        p_reason: request.reason,
-      });
-      if (error) throw error;
-      return mapAppointment(data, "You");
-    },
-    onSuccess: (appointment) => {
-      // Add the row the RPC returned to a cached list right away, so the appointment page we
-      // navigate to doesn't report it missing while the list revalidates.
-      queryClient.setQueryData<Appointment[]>(
-        patientAppointmentsQueryKey(user?.id, appointment.patientId),
-        (previous) =>
-          previous ? [appointment, ...previous.filter((a) => a.id !== appointment.id)] : previous,
+    mutationFn: async (request: BookingRequest & { ownerId: string }) => {
+      const authorization = await sessionAuthorization(supabase.auth, request.ownerId);
+      const { data, error, status } = await supabase
+        .rpc("book_appointment_with_request", {
+          p_request_id: request.requestId,
+          p_doctor_id: request.doctorId,
+          p_clinic_id: request.clinicId,
+          p_date: request.date,
+          p_time: request.time,
+          p_reason: request.reason,
+        })
+        .setHeader("Authorization", authorization)
+        .abortSignal(AbortSignal.timeout(20_000))
+        .retry(false);
+      if (!error && data?.id && data.patient_id) return mapAppointment(data, "You");
+      const conflicting = codeOf(error) === "22023";
+      const ambiguous = status === 0 || status >= 500 || (status >= 200 && status < 300);
+      if (!ambiguous && !conflicting) throw error;
+
+      // A read can prove a prior commit after a lost or incomplete acknowledgment.
+      const recovered = await getBookingRequest(request.ownerId, request.requestId).catch(
+        () => null,
       );
+      if (!recovered) throw new BookingOutcomeUnknown();
+      if (
+        conflicting ||
+        recovered.doctorId !== request.doctorId ||
+        recovered.clinicId !== request.clinicId ||
+        recovered.date !== request.date ||
+        recovered.time.slice(0, 5) !== request.time.slice(0, 5) ||
+        recovered.reason !== request.reason
+      ) {
+        throw new PriorBookingRecorded(recovered);
+      }
+      return recovered;
     },
     onSettled: (_data, _error, request) => {
       // Success or failure, the slot grid for this doctor/date may be stale now.

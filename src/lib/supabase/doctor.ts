@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "./client";
 import { providerSubmissionAuthorization } from "./provider-submission";
 import { useAuth } from "./auth";
+import { APPLICATION_REVIEW_PAGE_SIZE } from "./application-review-page";
 import type { Database } from "@/lib/database.types";
 import type { MessageKey } from "@/lib/i18n";
 import type { AppointmentStatus } from "@/lib/types";
@@ -362,20 +363,25 @@ export function useSubmitDoctorApplication() {
   });
 }
 
-export function useDoctorApplicationsForReview(enabled: boolean) {
+export function useDoctorApplicationsForReview(enabled: boolean, page: number, showAll = false) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ["doctor_applications", "all", user?.id],
+    queryKey: ["doctor_applications", showAll ? "all" : "submitted", user?.id, page],
     enabled: enabled && !!user,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const query = supabase
         .from("doctor_applications")
-        .select(DOCTOR_APPLICATION_SELECT)
+        .select(DOCTOR_APPLICATION_SELECT, { count: "exact" });
+      if (!showAll) query.eq("status", "submitted");
+      const start = page * APPLICATION_REVIEW_PAGE_SIZE;
+      const { data, error, count } = await query
         .order("created_at", { ascending: false })
-        .limit(200);
+        .order("id", { ascending: false })
+        .range(start, start + APPLICATION_REVIEW_PAGE_SIZE - 1);
+      if (page > 0 && error?.code === "PGRST103") return { rows: [], count: null, exhausted: true };
       if (error) throw error;
-      return data.map(mapDoctorApplication);
+      return { rows: data.map(mapDoctorApplication), count, exhausted: false };
     },
   });
 }

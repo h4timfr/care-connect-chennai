@@ -144,25 +144,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applySession(null);
       return;
     }
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, hint) => {
+    const scheduleReconcile = (hintOwner?: string) => {
       const owner = verified?.user.id;
       // A stale hint must not discard edits for an already verified account whose session
       // is still present. Storage is used only to invalidate a previously verified account.
-      const ownerUnchanged = authSessionStorage?.matchesOwner(owner) ?? hint?.user.id === owner;
+      const ownerUnchanged = authSessionStorage?.matchesOwner(owner) ?? hintOwner === owner;
       if (!ownerUnchanged) setLoading(true);
       clearTimeout(retry);
       const request = ++generation;
-      // Auth events may come from another tab. They signal a reread of the canonical session.
-      // Leave the SDK callback stack before calling back into Auth.
+      // Reread the canonical session after the SDK callback returns.
       queueMicrotask(() => void reconcile(request));
+    };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, hint) => {
+      scheduleReconcile(hint?.user.id);
     });
+    // A committed cross-tab write can be observed even without the SDK's broadcast notification.
+    const unsubscribeStorage = authSessionStorage?.onSharedSessionChange(scheduleReconcile);
 
     return () => {
       generation++;
       clearTimeout(retry);
       subscription.unsubscribe();
+      unsubscribeStorage?.();
     };
   }, [queryClient]);
 

@@ -237,6 +237,16 @@
       "version": "00068",
       "file": "00068_private_prelaunch_e2e.sql",
       "sha256_lf": "77a96f7fd3049627387613cdc90a7c7859537fa2486fe3bd90b9e78fed08110b"
+    },
+    {
+      "version": "00069",
+      "file": "00069_prelaunch_message_idempotency.sql",
+      "sha256_lf": "6abee3da75d7f9f4fc086b0dd8a7016a5b011cf7bf40cb63f8cad0351a12fd26"
+    },
+    {
+      "version": "00070",
+      "file": "00070_booking_request_idempotency.sql",
+      "sha256_lf": "6b2a255e225247ec74d1c6060e1d0ffe9ca4158e63ab1e0fb7be2d0d85cd900b"
     }
   ]
 }
