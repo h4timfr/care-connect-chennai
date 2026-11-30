@@ -118,6 +118,12 @@ export interface BookingRequest {
 
 class BookingOutcomeUnknown extends Error {}
 
+export class PriorBookingRecorded extends Error {
+  constructor(readonly appointment: Appointment) {
+    super("An earlier booking was recorded for this request ID.");
+  }
+}
+
 export async function isCurrentBookingOwner(ownerId: string) {
   if (authSessionStorage) return authSessionStorage.matchesOwner(ownerId);
   try {
@@ -179,8 +185,18 @@ export function useBookAppointment() {
           const recovered = await getBookingRequest(request.ownerId, request.requestId).catch(
             () => null,
           );
-          if (recovered) return recovered;
-          if (status === 0 || status >= 500) throw new BookingOutcomeUnknown();
+          if (!recovered) throw new BookingOutcomeUnknown();
+          if (
+            codeOf(error) === "22023" ||
+            recovered.doctorId !== request.doctorId ||
+            recovered.clinicId !== request.clinicId ||
+            recovered.date !== request.date ||
+            recovered.time.slice(0, 5) !== request.time.slice(0, 5) ||
+            recovered.reason !== request.reason
+          ) {
+            throw new PriorBookingRecorded(recovered);
+          }
+          return recovered;
         }
         throw error;
       }

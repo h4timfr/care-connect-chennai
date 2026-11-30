@@ -24,6 +24,7 @@ import { Trans, useI18n, type MessageKey } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
 import {
   SLOT_GONE_ERRORS,
+  PriorBookingRecorded,
   cachePatientAppointment,
   describeBookingError,
   getBookingRequest,
@@ -258,6 +259,7 @@ function BookingForm({
   const [submitting, setSubmitting] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [error, setError] = useState<MessageKey | null>(null);
+  const [priorAppointmentId, setPriorAppointmentId] = useState<string | null>(null);
   const inFlight = useRef(false);
   const mounted = useRef(true);
   const pendingRequest = useRef<string | null>(null);
@@ -355,6 +357,7 @@ function BookingForm({
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    setPriorAppointmentId(null);
     const existingRequestId = pendingRequest.current;
     const requestId = existingRequestId ?? crypto.randomUUID();
     pendingRequest.current = requestId;
@@ -373,6 +376,14 @@ function BookingForm({
       }
     } catch (err) {
       if (!mounted.current) return;
+      if (err instanceof PriorBookingRecorded) {
+        if (!(await isCurrentBookingOwner(ownerId)) || !mounted.current) return;
+        forgetBookingRequestId(storageKey, requestId);
+        pendingRequest.current = null;
+        cachePatientAppointment(queryClient, ownerId, err.appointment);
+        setPriorAppointmentId(err.appointment.id);
+        return;
+      }
       const key = describeBookingError(err);
       setError(key);
       if (!existingRequestId && key !== "bookingError.outcomeUnknown") {
@@ -525,6 +536,18 @@ function BookingForm({
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p>{t(error)}</p>
+          </div>
+        ) : null}
+        {priorAppointmentId ? (
+          <div role="alert" className="space-y-1 rounded-lg border p-3 text-sm">
+            <p>{t("bookingError.priorRecorded")}</p>
+            <Link
+              to="/appointments/$appointmentId"
+              params={{ appointmentId: priorAppointmentId }}
+              className="font-medium underline"
+            >
+              {t("appointment.viewDetails")}
+            </Link>
           </div>
         ) : null}
 

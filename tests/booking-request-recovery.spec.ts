@@ -54,6 +54,35 @@ test("an unresolved booking keeps the same request ID on an explicit retry", asy
   expect(mock.state.appointments).toHaveLength(1);
 });
 
+test("changed details cannot be reported as a success for the earlier booking", async ({
+  page,
+  backend,
+}) => {
+  const mock = await backend({ loseBookingResponse: true });
+  enablePatientContact(mock.state, ids.clinicA, true);
+  await page.route(`**${resultRpc}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto(bookingUrl);
+  await page.getByRole("button", { name: "6:30 PM" }).click();
+  const reason = page.getByLabel("Reason for visit (optional)");
+  const submit = page.getByRole("button", { name: "Request appointment" });
+  await reason.fill("First synthetic reason");
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText(unknown);
+  expect(mock.state.appointments).toHaveLength(1);
+
+  await reason.fill("Changed synthetic reason");
+  await submit.click();
+  const notice = page.getByRole("alert");
+  await expect(notice).toContainText("Your earlier request was received.");
+  await expect(notice.getByRole("link", { name: "View details" })).toHaveAttribute(
+    "href",
+    `/appointments/${ids.appointment}`,
+  );
+  await expect(page).toHaveURL(new RegExp(`${bookingUrl}$`));
+  await expect(page.getByText(/^Appointment requested/)).toHaveCount(0);
+  expect(mock.state.appointments).toHaveLength(1);
+});
+
 test("reloading after a lost booking response recovers the committed appointment using only the stored ID", async ({
   page,
   backend,
