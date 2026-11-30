@@ -21,6 +21,6 @@ test("patient appointments query and booking cache write share the same key help
   );
 
   expect(appointmentsSource).toContain(
-    "patientAppointmentsQueryKey(request.ownerId, appointment.patientId)",
+    "patientAppointmentsQueryKey(ownerId, appointment.patientId)",
   );
 });
