@@ -742,8 +742,13 @@ test("edits made during submission remain in the newer stored revision", async (
   }
 });
 
-for (const delayedPath of ["signup", "user"] as const) {
-  test(`a later login wins while immediate signup awaits ${delayedPath}`, async ({
+for (const { delayedPath, suppressBroadcast } of [
+  { delayedPath: "signup", suppressBroadcast: false },
+  { delayedPath: "user", suppressBroadcast: false },
+  { delayedPath: "signup", suppressBroadcast: true },
+] as const) {
+  const suffix = suppressBroadcast ? " without a broadcast notification" : "";
+  test(`a later login wins while immediate signup awaits ${delayedPath}${suffix}`, async ({
     page,
     backend,
   }) => {
@@ -758,7 +763,19 @@ for (const delayedPath of ["signup", "user"] as const) {
       signedIn: false,
       state: { authUserId: accountB, authEmail: emailB },
     });
+    if (suppressBroadcast) {
+      await secondTab.addInitScript((key) => {
+        const postMessage = BroadcastChannel.prototype.postMessage;
+        BroadcastChannel.prototype.postMessage = function (message) {
+          if (this.name === key && message?.event === "SIGNED_IN") return;
+          return postMessage.call(this, message);
+        };
+      }, authKey);
+    }
     await page.route(`**/auth/v1/${delayedPath}*`, async (route) => {
+      if (route.request().method() !== (delayedPath === "signup" ? "POST" : "GET")) {
+        return route.fallback();
+      }
       await page.unroute(`**/auth/v1/${delayedPath}*`);
       started.resolve();
       await gate.promise;
@@ -789,6 +806,9 @@ for (const delayedPath of ["signup", "user"] as const) {
       await replacementSignIn.click();
       expect((await replacementResponse).ok()).toBe(true);
       await expect(secondTab).toHaveURL(/\/$/);
+      const activeAccount = () =>
+        page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null")?.user?.id, authKey);
+      await expect.poll(activeAccount).toBe(accountB);
       await expect(page.locator("#contact-email")).toHaveValue(emailB);
       const response = page.waitForResponse((item) =>
         item.url().includes(`/auth/v1/${delayedPath}`),
@@ -797,11 +817,7 @@ for (const delayedPath of ["signup", "user"] as const) {
       await (await response).finished();
       await expect.poll(() => storedDraftKeys(page)).toEqual([draftKey("clinic", accountA)]);
       await expect(page.locator("#contact-email")).toHaveValue(emailB);
-      const activeAccount = await page.evaluate(
-        (key) => JSON.parse(localStorage.getItem(key) ?? "null")?.user?.id,
-        authKey,
-      );
-      expect(activeAccount).toBe(accountB);
+      expect(await activeAccount()).toBe(accountB);
       expect(mock.callsTo("POST", "/rest/v1/provider_applications")).toEqual([]);
     } finally {
       gate.resolve();
