@@ -283,6 +283,10 @@ test("real-service push and manual dispatch both require the same isolated runne
   assert.ok(workflow.indexOf("RUNNER_ENVIRONMENT") < workflow.indexOf("actions/checkout"));
   assert.match(workflow, /GITHUB_EVENT_NAME.*push.*workflow_dispatch/);
   assert.match(workflow, /GITHUB_REF.*refs\/heads\/claude\/careconnect-frontend-repair/);
+  assert.match(
+    workflow,
+    /else\s+\[\[ "\$GITHUB_REPOSITORY" == h4timfr\/care-connect-chennai &&\s+"\$GITHUB_REF" == refs\/heads\/codex\/product-readiness-audit &&\s+"\$GITHUB_EVENT_NAME" == workflow_dispatch \]\] \|\| exit 78/,
+  );
   assert.match(workflow, /sudo -n \/bin\/bash scripts\/ci-isolated-docker\.sh/);
   assert.match(workflow, /exit "\$status"/);
   assert.doesNotMatch(workflow, /continue-on-error|\.raw\.log|supabase start/);

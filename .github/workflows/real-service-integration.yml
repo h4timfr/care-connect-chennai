@@ -54,8 +54,13 @@ jobs:
         shell: bash
         run: |
           [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == Linux ]] || exit 78
-          [[ "$GITHUB_REF" == refs/heads/claude/careconnect-frontend-repair ]] || exit 78
-          [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 78
+          if [[ "$GITHUB_REF" == refs/heads/claude/careconnect-frontend-repair ]]; then
+            [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 78
+          else
+            [[ "$GITHUB_REPOSITORY" == h4timfr/care-connect-chennai &&
+               "$GITHUB_REF" == refs/heads/codex/product-readiness-audit &&
+               "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 78
+          fi
 
       - name: Check out the selected branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
