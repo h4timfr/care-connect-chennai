@@ -68,34 +68,46 @@ function useVisibleTestSession() {
 
 type Command = {
   p_action:
-    | "state"
-    | "activate"
-    | "disable"
-    | "cleanup"
-    | "schedule"
-    | "book"
-    | "confirm"
-    | "consent"
-    | "message";
+    "state" | "activate" | "disable" | "cleanup" | "schedule" | "book" | "confirm" | "consent";
   p_run?: string;
   p_date?: string;
   p_time?: string;
   p_consent?: boolean;
-  p_body?: string;
 };
 
-async function prelaunch(accountId: string, command: Command, signal?: AbortSignal) {
+type MessageCommand = {
+  p_action: "message";
+  p_run: string;
+  p_request_id: string;
+  p_body: string;
+};
+
+async function prelaunch(
+  accountId: string,
+  command: Command | MessageCommand,
+  signal?: AbortSignal,
+) {
   const authorization = await providerSubmissionAuthorization(accountId).catch(() => {
     throw new Error("Access unavailable.");
   });
-  const request = supabase.rpc("prelaunch_test", command).setHeader("Authorization", authorization);
+  const request = (
+    command.p_action === "message"
+      ? supabase.rpc("prelaunch_send_test_message", {
+          p_run: command.p_run,
+          p_request_id: command.p_request_id,
+          p_body: command.p_body,
+        })
+      : supabase.rpc("prelaunch_test", command)
+  ).setHeader("Authorization", authorization);
   if (signal) request.abortSignal(signal);
   const { data, error } = await request;
   if (error)
     throw new Error(
       error.code === "42501"
         ? "Access unavailable."
-        : "Test request failed. Refresh before retrying.",
+        : command.p_action === "message"
+          ? "Test request failed. Try again."
+          : "Test request failed. Refresh before retrying.",
     );
   const parsed = stateSchema.safeParse(data);
   if (!parsed.success) throw new Error("Could not load the test run.");
@@ -131,7 +143,7 @@ function PrivatePrelaunch() {
 function TestRun({ accountId }: { accountId: string }) {
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
-  const [draft, setDraft] = useState<{ run: string | null; text: string }>();
+  const [draft, setDraft] = useState<{ run: string | null; requestId: string; text: string }>();
   const session = useVisibleTestSession();
   const [, setClock] = useState(0);
   const state = useQuery({
@@ -148,12 +160,14 @@ function TestRun({ accountId }: { accountId: string }) {
     gcTime: 0,
   });
   const action = useMutation({
-    mutationFn: async (command: Command) => {
+    mutationFn: async (command: Command | MessageCommand) => {
       await prelaunch(accountId, command);
     },
     gcTime: 0,
     onSuccess: (_data, command) => {
-      if (command.p_action === "message") setDraft(undefined);
+      if (command.p_action === "message") {
+        setDraft((current) => (current?.requestId === command.p_request_id ? undefined : current));
+      }
     },
     onSettled: () => state.refetch(),
   });
@@ -309,7 +323,13 @@ function TestRun({ accountId }: { accountId: string }) {
                 className="space-y-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  send("message", { p_body: message });
+                  if (action.isPending || !run.run_id || draft?.run !== run.run_id) return;
+                  action.mutate({
+                    p_action: "message",
+                    p_run: run.run_id,
+                    p_request_id: draft.requestId,
+                    p_body: draft.text,
+                  });
                 }}
               >
                 <Label htmlFor="test-message">Test message</Label>
@@ -318,7 +338,13 @@ function TestRun({ accountId }: { accountId: string }) {
                   required
                   maxLength={500}
                   value={message}
-                  onChange={(event) => setDraft({ run: run.run_id, text: event.target.value })}
+                  onChange={(event) =>
+                    setDraft({
+                      run: run.run_id,
+                      text: event.target.value,
+                      requestId: crypto.randomUUID(),
+                    })
+                  }
                 />
                 <Button disabled={action.isPending || !message.trim()}>Send test message</Button>
               </form>

@@ -9,6 +9,7 @@ const summary = {
   clinic: "Synthetic Demo Clinic",
 };
 const endpoint = "**/rest/v1/rpc/prelaunch_test";
+const sendEndpoint = "**/rest/v1/rpc/prelaunch_send_test_message";
 const privateMessage = {
   ...summary,
   role: "doctor",
@@ -165,15 +166,20 @@ test("patient selects the test slot and messages only after confirmation and con
   let booked = false;
   let confirmed = false;
   let sent = false;
+  await page.route(sendEndpoint, (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      p_run: runId,
+      p_body: "Synthetic test message",
+      p_request_id: expect.any(String),
+    });
+    sent = true;
+    return route.fulfill({ json: { ...summary, role: "patient" } });
+  });
   await page.route(endpoint, async (route) => {
     const request = route.request().postDataJSON();
     if (request.p_action === "book") {
       expect(request).toMatchObject({ p_run: runId, p_date: "2099-01-01", p_time: "10:00:00" });
       booked = true;
-    }
-    if (request.p_action === "message") {
-      expect(request).toMatchObject({ p_run: runId, p_body: "Synthetic test message" });
-      sent = true;
     }
     await route.fulfill({
       json: {
@@ -196,6 +202,49 @@ test("patient selects the test slot and messages only after confirmation and con
   await page.getByLabel("Test message").fill("Synthetic test message", { timeout: 10000 });
   await page.getByRole("button", { name: "Send test message" }).click();
   await expect(page.getByText("patient · Synthetic test message")).toBeVisible();
+});
+
+test("a private test message retry retains its intent ID after a lost response", async ({
+  page,
+  backend,
+}) => {
+  await backend();
+  const body = "Synthetic lost-ack test message";
+  const messages: { id: number; sender: string; body: string }[] = [];
+  const requests: string[] = [];
+  const currentState = () => ({
+    ...summary,
+    role: "patient",
+    confirmed: true,
+    contact_consent: true,
+    messages,
+  });
+  await page.route(endpoint, (route) => route.fulfill({ json: currentState() }));
+  await page.route(sendEndpoint, (route) => {
+    const command = route.request().postDataJSON();
+    expect(command).toMatchObject({ p_run: runId, p_body: body });
+    const id = String(command.p_request_id);
+    expect(id).toMatch(/^[a-f0-9-]{36}$/i);
+    if (!requests.includes(id)) messages.push({ id: messages.length + 1, sender: "patient", body });
+    requests.push(id);
+    return requests.length === 1 ? route.abort() : route.fulfill({ json: currentState() });
+  });
+  await page.goto("/prelaunch");
+  const input = page.getByLabel("Test message");
+  const send = page.getByRole("button", { name: "Send test message" });
+  await input.fill(body);
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Test request failed");
+  await expect(input).toHaveValue(body);
+  await send.click();
+  await expect(input).toHaveValue("");
+  await expect(page.getByText(`patient · ${body}`)).toHaveCount(1);
+  expect(requests).toEqual([requests[0], requests[0]]);
+
+  await input.fill(body);
+  await send.click();
+  await expect(page.getByText(`patient · ${body}`)).toHaveCount(2);
+  expect(requests[2]).not.toBe(requests[0]);
 });
 
 test("doctor sees the confirmed booking and loses UI access after revocation", async ({

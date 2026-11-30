@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
@@ -59,7 +59,7 @@ function token(index, claims = {}) {
     .join(".");
   return data + "." + createHmac("sha256", signingKey).update(data).digest("base64url");
 }
-async function rpc(index, body = {}, claims) {
+async function rpc(index, body = {}, claims, endpoint = "prelaunch_test") {
   const args = [
     "exec",
     "-i",
@@ -75,7 +75,7 @@ async function rpc(index, body = {}, claims) {
     "Content-Type: application/json",
     "--data-binary",
     "@-",
-    "http://127.0.0.1:3100/rpc/prelaunch_test",
+    "http://127.0.0.1:3100/rpc/" + endpoint,
   ];
   if (index) args.splice(args.length - 1, 0, "-H", "Authorization: Bearer " + token(index, claims));
   const child = execFile("docker", args, { timeout: 12000 });
@@ -168,6 +168,29 @@ try {
   const doctorInbox = await rpc(3);
   assert.equal(doctorInbox.value.messages[0].body, message.p_body);
   assert.equal(doctorInbox.cacheControl, "private, no-store");
+  const send = (index, payload) => rpc(index, payload, undefined, "prelaunch_send_test_message");
+  const retry = {
+    p_run: run,
+    p_request_id: randomUUID(),
+    p_body: "Synthetic note after a lost acknowledgement",
+  };
+  const initialSend = await send(4, retry);
+  assert.equal(initialSend.status, 200);
+  const retries = await Promise.all(Array.from({ length: 6 }, () => send(4, retry)));
+  assert.ok(
+    retries.every(
+      ({ status, cacheControl }) => status === 200 && cacheControl === "private, no-store",
+    ),
+  );
+  const messagesWithBody = async () =>
+    (await rpc(4)).value.messages.filter(({ body }) => body === retry.p_body).length;
+  assert.equal(await messagesWithBody(), 1);
+  assert.equal((await send(4, { ...retry, p_body: "Synthetic conflicting text" })).status, 400);
+  assert.equal((await send(4, { ...retry, p_request_id: randomUUID() })).status, 200);
+  assert.equal(await messagesWithBody(), 2);
+  assert.equal((await send(5, retry)).status, 403);
+  assert.equal((await rpc(2, { p_action: "consent", p_run: run, p_consent: false })).status, 200);
+  assert.equal((await send(4, retry)).status, 403);
   assert.equal((await rpc(5, { p_run: run })).status, 403);
   assert.equal((await rpc(1, { p_run: run, p_action: "disable" })).status, 200);
   assert.equal((await rpc(4, message)).status, 403);
@@ -175,7 +198,7 @@ try {
   assert.equal((await rpc(1, { p_run: run, p_action: "cleanup" })).status, 200);
   assert.equal(sql("SELECT count(*) FROM private.prelaunch_messages;"), "0");
   console.log(
-    "PASS: real PostgREST, four roles, direct denials, one of six concurrent bookings, revocation and cleanup",
+    "PASS: real PostgREST, four roles, one of six concurrent bookings, lost-ack message retries, consent and cleanup",
   );
 } finally {
   sql("ALTER ROLE authenticator PASSWORD NULL;", "supabase_admin");

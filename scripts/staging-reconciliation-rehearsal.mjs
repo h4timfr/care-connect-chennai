@@ -37,8 +37,9 @@ export const targetVersions = [
   "00066",
   "00067",
   "00068",
+  "00069",
 ];
-export const sqlTestCount = 26;
+export const sqlTestCount = 27;
 export const aliasFile = "20261009041700_00001_initial_schema.sql";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 

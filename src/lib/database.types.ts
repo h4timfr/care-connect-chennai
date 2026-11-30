@@ -948,6 +948,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      prelaunch_send_test_message: {
+        Args: { p_run: string; p_request_id: string; p_body: string };
+        Returns: Json;
+      };
       prelaunch_test: {
         Args: {
           p_action?: string;

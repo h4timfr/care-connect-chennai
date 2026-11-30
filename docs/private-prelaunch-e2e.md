@@ -40,4 +40,10 @@ WHERE c.id = :'demo_clinic'::uuid AND d.id = :'demo_doctor'::uuid
 
 The local REST suite drives the real additive RPC on disposable PostgREST/PostgreSQL with synthetic signed JWTs and races six independent HTTP requests. The Chromium suite drives the browser UI with mocked backend responses. A real multi-role browser run on the production website is still an explicitly authorized release step.
 
+## Message retry release
+
+Apply the reviewed `00069_prelaunch_message_idempotency.sql` after 00068 and before deploying the client that calls `prelaunch_send_test_message`. Verify the canonical digest, use a short lock timeout for the additive table change, and verify authenticated-only execution and private, no-store responses on the disposable release target. The RPC rechecks the run, participant authorization and consent on every retry. An unchanged draft reuses its request ID for retries in the open page. Editing the draft or reloading the page starts a new intent. The old endpoint remains available to earlier clients.
+
+Frontend rollback can restore the previous deployment while leaving the additive migration in place. Existing private test rows are preserved. Any database reversal or separate run activation requires its own review.
+
 Test booking uses the same application components and a matching Chennai-time rule and 90-day horizon, with one slot per run. Test rows and confirmation are intentionally separate from the normal booking and message tables. The test workflow does not exercise ordinary provider review or public booking endpoints as writable paths, real appointment reasons, production scheduling conflicts, Realtime delivery, or external notifications. Test messages use polling.
