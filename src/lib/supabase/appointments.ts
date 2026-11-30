@@ -179,28 +179,27 @@ export function useBookAppointment() {
         .setHeader("Authorization", authorization)
         .abortSignal(AbortSignal.timeout(20_000))
         .retry(false);
-      if (error) {
-        if (status === 0 || status >= 500 || codeOf(error) === "22023") {
-          // A read can prove a prior commit without scheduling another appointment.
-          const recovered = await getBookingRequest(request.ownerId, request.requestId).catch(
-            () => null,
-          );
-          if (!recovered) throw new BookingOutcomeUnknown();
-          if (
-            codeOf(error) === "22023" ||
-            recovered.doctorId !== request.doctorId ||
-            recovered.clinicId !== request.clinicId ||
-            recovered.date !== request.date ||
-            recovered.time.slice(0, 5) !== request.time.slice(0, 5) ||
-            recovered.reason !== request.reason
-          ) {
-            throw new PriorBookingRecorded(recovered);
-          }
-          return recovered;
-        }
-        throw error;
+      if (!error && data?.id && data.patient_id) return mapAppointment(data, "You");
+      const conflicting = codeOf(error) === "22023";
+      const ambiguous = status === 0 || status >= 500 || (status >= 200 && status < 300);
+      if (!ambiguous && !conflicting) throw error;
+
+      // A read can prove a prior commit after a lost or incomplete acknowledgment.
+      const recovered = await getBookingRequest(request.ownerId, request.requestId).catch(
+        () => null,
+      );
+      if (!recovered) throw new BookingOutcomeUnknown();
+      if (
+        conflicting ||
+        recovered.doctorId !== request.doctorId ||
+        recovered.clinicId !== request.clinicId ||
+        recovered.date !== request.date ||
+        recovered.time.slice(0, 5) !== request.time.slice(0, 5) ||
+        recovered.reason !== request.reason
+      ) {
+        throw new PriorBookingRecorded(recovered);
       }
-      return mapAppointment(data, "You");
+      return recovered;
     },
     onSettled: (_data, _error, request) => {
       // Success or failure, the slot grid for this doctor/date may be stale now.

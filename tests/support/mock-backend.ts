@@ -40,7 +40,7 @@ export interface MockState {
   conversations: Row[] | "error";
   slots: Row[];
   bookResult: { status: number; body: unknown } | null;
-  loseBookingResponse: boolean;
+  loseBookingResponse: boolean | "empty";
   failMessageInsert: boolean;
   loseMessageInsertResponse: boolean;
   failStatusUpdate: boolean;
@@ -686,7 +686,10 @@ export async function mockBackend(
       bookingRequests.set(key, created);
       if (Array.isArray(state.appointments)) state.appointments.push(created);
       if (state.loseBookingResponse) {
+        const mode = state.loseBookingResponse;
         state.loseBookingResponse = false;
+        if (mode === "empty")
+          return route.fulfill({ status: 200, headers: corsHeaders(), body: "" });
         return route.abort("failed");
       }
       return json(route, 200, created);

@@ -7,26 +7,28 @@ const bookingUrl = `/book/${ids.doctorVerified}`;
 const appointmentUrl = new RegExp(`/appointments/${ids.appointment}$`);
 const unknown = "We couldn't verify whether your request was received.";
 
-test("a committed booking with a lost response resolves to the exact appointment without retrying the write", async ({
-  page,
-  backend,
-}) => {
-  const mock = await backend({ loseBookingResponse: true });
-  enablePatientContact(mock.state, ids.clinicA, true);
-  await page.goto(bookingUrl);
-  await page.getByRole("button", { name: "6:30 PM" }).click();
-  await page.getByRole("button", { name: "Request appointment" }).click();
-  await expect(page).toHaveURL(appointmentUrl);
-  await expect(page.getByText("Awaiting confirmation").first()).toBeVisible();
-  const writes = mock.callsTo("POST", bookingRpc);
-  const reads = mock.callsTo("POST", resultRpc);
-  expect(writes).toHaveLength(1);
-  expect(reads).toHaveLength(1);
-  expect(writes[0]?.body).toMatchObject({
-    p_request_id: (reads[0]?.body as { p_request_id: string }).p_request_id,
+for (const mode of [true, "empty"] as const) {
+  test(`a committed booking with an ${mode === "empty" ? "empty" : "aborted"} response resolves to the exact appointment without retrying the write`, async ({
+    page,
+    backend,
+  }) => {
+    const mock = await backend({ loseBookingResponse: mode });
+    enablePatientContact(mock.state, ids.clinicA, true);
+    await page.goto(bookingUrl);
+    await page.getByRole("button", { name: "6:30 PM" }).click();
+    await page.getByRole("button", { name: "Request appointment" }).click();
+    await expect(page).toHaveURL(appointmentUrl);
+    await expect(page.getByText("Awaiting confirmation").first()).toBeVisible();
+    const writes = mock.callsTo("POST", bookingRpc);
+    const reads = mock.callsTo("POST", resultRpc);
+    expect(writes).toHaveLength(1);
+    expect(reads).toHaveLength(1);
+    expect(writes[0]?.body).toMatchObject({
+      p_request_id: (reads[0]?.body as { p_request_id: string }).p_request_id,
+    });
+    expect(mock.state.appointments).toHaveLength(1);
   });
-  expect(mock.state.appointments).toHaveLength(1);
-});
+}
 
 test("an unresolved booking keeps the same request ID on an explicit retry", async ({
   page,
