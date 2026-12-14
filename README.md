@@ -2,7 +2,7 @@
 
 A healthcare appointment web application with patient discovery and booking, provider onboarding, clinic and doctor workspaces, and appointment messaging.
 
-**[Public website](https://careconnect.studio)** Â· [Booking design](docs/booking-architecture.md) Â· [Authorization matrix](docs/authorization-matrix.md)
+**[Public website](https://careconnect.studio)** | [Booking design](docs/booking-architecture.md) | [Authorization matrix](docs/authorization-matrix.md)
 
 ## Application and engineering
 
